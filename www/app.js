@@ -768,9 +768,15 @@ const journal = (l, max) => {
     const h = t.toDateString() === auj
       ? t.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
       : t.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
+    /* Appareil et duree sous la ligne, pour les connexions dont on les connait
+       (UGOS), reseau local compris. Rien pour les autres : une ligne « reseau
+       local » sous chaque session SSH du PC ne dirait rien et pousserait les
+       dernieres connexions hors de la tuile. */
+    const det = x.a || x.d >= 0 ? detailAcces(x, null, true) : "";
     return `<div><span class="h">${h}</span><span class="s">${esc(x.s)}</span>`
       + `<span class="q">${esc(x.u)} · ${esc(x.n)}${x.c > 1 ? ` <small>×${x.c}</small>` : ""}</span>`
-      + `<span class="r ${x.ok ? "ok" : "wn"}">${esc(x.r)}</span></div>`;
+      + `<span class="r ${x.ok ? "ok" : "wn"}">${esc(x.r)}</span>`
+      + (det ? `<span class="jd">${esc(det)}</span>` : "") + `</div>`;
   }).join("")}</div>`;
 };
 
@@ -788,13 +794,32 @@ const LIGNE = { fixe: "box fixe", mobile: "données mobiles", heb: "hébergeur o
 const lieu = (g) => !g ? "" : [[g[2], g[1]].filter(Boolean).join(", "), g[3],
   g.length > 5 ? LIGNE[g[5]] || "type de ligne inconnu" : g[4] ? LIGNE.heb : ""].filter(Boolean).join(" · ");
 
+/* Appareil, duree de la session et type de reseau d une connexion (06/12/2026).
+   Appareil et duree viennent du journal web d UGOS (`sessions_ugos` dans
+   systeme.py) : connus pour les connexions UGOS reussies, inconnus ailleurs.
+   Le reseau : celui d une connexion locale (`k`), ou d ou vient une connexion
+   d Internet (`lieu`). `court` : la tuile, ou « Internet » suffit, le lieu
+   etant deja dans le bloc « Depuis Internet ». */
+const RESEAU = { lan: "réseau local", vpn: "VPN", maison: "réseau local, par l'adresse publique" };
+/* Sous 10 min, les secondes comptent : « 1 min 38 » plutot que « 2 min ». */
+const dureeSession = (x) => !(x.d >= 0) ? ""
+  : (x.v ? "en cours depuis " : "") + (x.d < 60 ? Math.round(x.d) + " s"
+    : x.d < 600 ? Math.floor(x.d / 60) + " min " + String(Math.round(x.d % 60)).padStart(2, "0")
+    : duree(x.d / 60));
+const detailAcces = (x, g, court) => [x.a, dureeSession(x),
+  x.x ? (court ? "Internet" : lieu(g) || "localisation inconnue") : RESEAU[x.k] || ""]
+  .filter(Boolean).join(" · ");
+/* Les quatre valeurs ajoutees le 06/12/2026 aux tableaux `acces.ev`. */
+const evDetail = (x) => ({ a: x[7] || "", d: x.length > 8 ? +x[8] : -1, v: !!+x[9], k: x[10] || "" });
+
 /* Bloc « Depuis Internet » de la carte Acces, place EN TETE : c est la raison
    de l alerte. Le 08/10/2026, la connexion exterieure etait introuvable sous
    quatre lignes de sessions SSH du PC. Une ligne par adresse : la connexion la
    plus recente, combien de fois sur 24 h, puis d ou elle vient. */
 const depuisInternet = (a) => {
   const ev = (a.ev || []).length
-    ? a.ev.filter(x => +x[6]).map(x => ({ t: +x[0], s: x[1], u: x[2], n: x[3], r: x[4], ok: !!+x[5], c: 1 }))
+    ? a.ev.filter(x => +x[6]).map(x => Object.assign({ t: +x[0], s: x[1], u: x[2], n: x[3], r: x[4],
+      ok: !!+x[5], x: true, c: 1 }, evDetail(x)))
     : (a.log || []).filter(x => x.x).map(x => Object.assign({}, x, { c: x.c || 1 }));
   if (!ev.length) return "";
   const m = new Map();
@@ -810,6 +835,7 @@ const depuisInternet = (a) => {
   return intertitre("Depuis Internet") + `<div class="dint">${l.slice(0, 3).map(x =>
     `<div><span class="q">${esc(x.u)} · ${esc(x.s)} · ${quand(x.t)}${x.c > 1 ? ` <small>×${nb(x.c)}</small>` : ""}</span>`
     + `<span class="r ${x.ok ? "ok" : "wn"}">${esc(x.r)}</span>`
+    + (x.a || x.d >= 0 ? `<span class="lieu">${esc([x.a, dureeSession(x)].filter(Boolean).join(" · "))}</span>` : "")
     + `<span class="lieu">${(a.geo || {})[x.n] ? esc(lieu(a.geo[x.n])) + ` <small>${esc(x.n)}</small>`
       : esc(x.n) + " <small>localisation inconnue</small>"}</span></div>`).join("")}${
     l.length > 3 ? `<div class="note">et ${nb(l.length - 3)} autre${l.length > 4 ? "s adresses" : " adresse"}</div>` : ""}</div>`;
@@ -2570,7 +2596,8 @@ function popAcces() {
     return d.showModal();
   }
   const ev = (a.ev || []).length
-    ? a.ev.map(x => ({ t: +x[0], s: x[1], u: x[2], n: x[3], r: x[4], ok: !!x[5], x: !!x[6], c: 1 }))
+    ? a.ev.map(x => Object.assign({ t: +x[0], s: x[1], u: x[2], n: x[3], r: x[4], ok: !!x[5], x: !!x[6], c: 1 },
+      evDetail(x)))
     : (a.log || []).map(x => Object.assign({}, x, { c: x.c || 1 }));
   const tot = ev.reduce((s, e) => s + e.c, 0);
   const n = a.n != null ? a.n : tot;
@@ -2674,7 +2701,10 @@ function popAcces() {
       + `<span class="s">${esc(x.s)}</span>`
       + `<span class="q">${esc(x.u)} · ${esc(x.n)}${x.c > 1 ? ` <small>×${nb(x.c)}</small>` : ""}</span>`
       + `<span class="r ${cl}">${esc(x.r)}${x.x ? " · Internet" : ""}</span>`
-      + (x.x ? `<span class="lieu">${esc(lieu(geo[x.n]) || "localisation inconnue")}</span>` : "");
+      /* Appareil, duree et reseau pour TOUTES les connexions, reseau local
+         compris (06/12/2026) : avant, seules celles d Internet avaient une
+         ligne de detail. */
+      + ((det) => det ? `<span class="lieu">${esc(det)}</span>` : "")(detailAcces(x, geo[x.n]));
     /* Depliable seulement quand il y a plus d une minute a montrer. */
     return x.ts.length > 1 && new Set(x.ts.map(hhmm)).size > 1
       ? `<details class="acj"><summary class="acr">${corps}</summary><div class="acm">${minutes(x.ts)}</div></details>`

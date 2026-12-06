@@ -1776,6 +1776,7 @@ html:has(dialog[open]) { overflow: hidden }
 .dint .r,
 .dint .lieu,
 .acr .lieu,
+.jr .jd,
 .rg small,
 .rg b,
 .gh>span,

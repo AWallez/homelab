@@ -843,7 +843,7 @@ EVENEMENTS = [
 VUS_INODES = set()
 
 
-def lignes_nouvelles(etat, chemin):
+def lignes_nouvelles(etat, chemin, depart_max=0):
     """Lignes AJOUTEES a un journal depuis le passage precedent (08/10/2026).
     Les journaux etaient relus EN ENTIER chaque minute, archives comprises :
     31,7 Mo passes aux expressions regulieres, et un pic de 93 Mo de memoire
@@ -853,7 +853,10 @@ def lignes_nouvelles(etat, chemin):
     archive en `auth.log.1`, il garde son inode, et la lecture reprend la ou
     elle en etait, sans relire ni compter deux fois. Le nouveau `auth.log` est un
     nouvel inode, lu depuis le debut. Un fichier tronque sur place repart aussi
-    du debut. Une archive non modifiee depuis 24 h n est meme pas ouverte."""
+    du debut. Une archive non modifiee depuis 24 h n est meme pas ouverte.
+    `depart_max` : un fichier jamais lu n est pris que sur ses derniers octets.
+    Le journal web d UGOS pese 35 Mo ; le lire en entier au premier passage
+    aurait refait le pic de memoire ci-dessus."""
     try:
         st = os.stat(chemin)
     except OSError:
@@ -862,7 +865,7 @@ def lignes_nouvelles(etat, chemin):
         return []
     cle = str(st.st_ino)
     pos = etat.setdefault("journaux", {})
-    debut = pos.get(cle, 0)
+    debut = pos.get(cle, max(0, st.st_size - depart_max) if depart_max else 0)
     if debut > st.st_size:
         debut = 0
     try:
@@ -871,11 +874,15 @@ def lignes_nouvelles(etat, chemin):
             data = f.read()
     except OSError:
         return []
+    # Parti au milieu d une ligne (premier passage avec `depart_max`) : on la saute.
+    saut = 0
+    if cle not in pos and debut:
+        saut = data.find(b"\n") + 1
     # Une ligne en cours d ecriture, sans fin de ligne, attendra le passage suivant.
     fin = data.rfind(b"\n") + 1
     pos[cle] = debut + fin
     VUS_INODES.add(cle)
-    return data[:fin].decode("utf-8", "replace").splitlines()
+    return data[saut:fin].decode("utf-8", "replace").splitlines() if fin > saut else []
 
 
 def evenements(etat, cle, nouveaux):
@@ -947,6 +954,96 @@ def journal_ugos(etat):
             ev.append({"t": int(t), "s": "UGOS", "u": m.group(2), "ip": m.group(3), "ok": ok,
                        "r": ("biométrie" if "biometric" in m.group(4) else "mot de passe") if ok else "refusée"})
     return evenements(etat, "ev_ugos", ev)
+
+
+# ---------------------------------------------- appareil et duree des sessions
+# Le journal web d UGOS (nginx, 06/12/2026) : chaque requete avec son adresse,
+# son heure et la signature du client. On y lit, pour chaque connexion UGOS
+# reussie, l appareil (signature de la requete de connexion, sinon la plus
+# frequente) et la duree : de la connexion a la derniere requete de la meme
+# adresse. L appli envoie un « heartbeat » regulier tant qu elle est ouverte.
+NGINX = re.compile(r'^(\S+) \S+ \S+ \[(\d\d)/(\w{3})/(\d{4}):(\d\d):(\d\d):(\d\d) ([+-])(\d\d)(\d\d)\] '
+                   r'"\S+ (\S+)[^"]*"(?: http_version="[^"]*")? \d{3} \d+ "[^"]*" "([^"]*)"')
+MOIS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
+# Signatures qui ne designent pas l appareil : le lecteur video des cameras,
+# les bibliotheques internes de l appli, les outils.
+TECHNIQUES = re.compile(r"(?i)^(ZLMediaKit|Go-http-client|okhttp|curl|python|wget|Dart)")
+# Plus de 30 min sans requete : la session etait finie, la suite est une autre.
+TROU_SESSION = 1800
+
+
+def heure_nginx(m):
+    """Horodatage d une ligne nginx. Les mois sont lus a la main : `strptime`
+    depend de la langue du systeme, que cron ne fixe pas."""
+    dt = datetime.datetime(int(m.group(4)), MOIS.get(m.group(3), 1), int(m.group(2)),
+                           int(m.group(5)), int(m.group(6)), int(m.group(7)))
+    decalage = (int(m.group(9)) * 3600 + int(m.group(10)) * 60) * (1 if m.group(8) == "+" else -1)
+    return calendar.timegm(dt.timetuple()) - decalage
+
+
+def appareil(ua):
+    """Signature du client (User-Agent) -> « appli UGREEN · Android »,
+    « navigateur Firefox · Windows »… ou "" si elle ne dit rien d utile.
+    Signatures relevees le 06/12/2026 : « Ug/Android », « UGNASPRO/… iOS … »
+    (appli iPhone), client de bureau Electron (« ???/1.21.0 … Electron/… »)."""
+    if not ua or TECHNIQUES.match(ua):
+        return ""
+    systeme_ = ("iPhone" if "iPhone" in ua else "iPad" if "iPad" in ua else "Android" if "Android" in ua
+                else "Windows" if "Windows" in ua else "macOS" if "Mac OS X" in ua or "Macintosh" in ua
+                else "Linux" if "Linux" in ua else "")
+    if ua.startswith("Ug/Android"):
+        return "appli UGREEN · Android"
+    if ua.startswith("UGNASPRO"):
+        return "appli UGREEN · iPhone ou iPad"
+    if "Electron/" in ua:
+        return "appli UGREEN de bureau" + (" · " + systeme_ if systeme_ else "")
+    nav = ("Edge" if "Edg/" in ua else "Firefox" if "Firefox/" in ua else "Chrome" if "Chrome/" in ua
+           else "Safari" if "Safari/" in ua else "")
+    if nav:
+        return "navigateur " + nav + (" · " + systeme_ if systeme_ else "")
+    return ua.split("/")[0].split(" ")[0][:24]
+
+
+def sessions_ugos(etat, ev):
+    """[debut, derniere requete, signature de la connexion, {signature: nombre}]
+    pour chaque connexion UGOS reussie des 24 h, cle « adresse|heure ».
+    Gardees dans l etat : le journal n est lu qu une fois, ligne par ligne."""
+    debut = MAINTENANT - 86400
+    s = {k: v for k, v in (etat.get("ug_sessions") or {}).items() if v[0] >= debut}
+    for e in ev:
+        if e["s"] == "UGOS" and e["ok"]:
+            s.setdefault("%s|%d" % (e["ip"], e["t"]), [e["t"], e["t"], "", {}])
+    par_ip = {}
+    for k, v in s.items():
+        par_ip.setdefault(k.rsplit("|", 1)[0], []).append(v)
+    for l in par_ip.values():
+        l.sort(key=lambda v: v[0])
+    for f in ("/var/log/nginx/access.log.1", "/var/log/nginx/access.log"):
+        for l in lignes_nouvelles(etat, f, depart_max=4 << 20):
+            m = NGINX.match(l)
+            if not m or m.group(1) not in par_ip:
+                continue
+            t = heure_nginx(m)
+            # la requete de connexion precede de peu la ligne du journal d UGOS
+            cands = [v for v in par_ip[m.group(1)] if v[0] - 120 <= t]
+            if not cands or t - cands[-1][1] > TROU_SESSION:
+                continue
+            v = cands[-1]
+            v[1] = max(v[1], t)
+            ua = m.group(12)
+            if "/verify/login" in m.group(11) and abs(t - v[0]) <= 120:
+                v[2] = ua
+            elif not TECHNIQUES.match(ua) and (ua in v[3] or len(v[3]) < 5):
+                v[3][ua] = v[3].get(ua, 0) + 1
+    etat["ug_sessions"] = dict(sorted(s.items(), key=lambda kv: -kv[1][0])[:300])
+    return s
+
+
+def detail_session(v):
+    """(appareil, duree en secondes, encore active 0/1) d une session."""
+    ua = v[2] or (max(v[3], key=v[3].get) if v[3] else "")
+    return appareil(ua), int(v[1] - v[0]), int(MAINTENANT - v[1] < 300)
 
 
 def sessions(noms):
@@ -1038,20 +1135,39 @@ def fichiers_ouverts(etat):
 def securite_acces(etat):
     noms = noms_adresses()
     ev = journal_ssh(etat) + journal_ugos(etat)
+    # ⚠️ AVANT le menage des positions ci-dessous : le journal web d UGOS doit
+    # etre compte parmi les fichiers vus, sinon sa position serait oubliee et
+    # relue a chaque passage.
+    sess = sessions_ugos(etat, ev)
     # Les positions des fichiers disparus (archives purgees) sont oubliees.
     etat["journaux"] = {k: v for k, v in (etat.get("journaux") or {}).items() if k in VUS_INODES}
     # L adresse devient un nom quand on la connait ; une adresse inconnue reste
     # affichee telle quelle, c est justement elle qu il faut remarquer.
     # Celle de la box est la maison, pas Internet (voir `maison()`).
     v4, v6 = maison(etat)
+    vpn = ipaddress.ip_network(CONF.get("reseau", "vpn", fallback="10.8.0.0/24"))
     ext = 0
     geo = {}
     for e in ev:
         ip = e.pop("ip")
+        # Appareil et duree, pour TOUTES les connexions UGOS reussies, reseau
+        # local compris (demande du 06/12/2026) : on veut tout voir.
+        v = sess.get("%s|%d" % (ip, e["t"])) if e["s"] == "UGOS" and e["ok"] else None
+        if v:
+            e["a"], e["d"], e["v"] = detail_session(v)
         chez_soi = de_la_maison(ip, v4, v6)
         e["x"] = not chez_soi and not local(ip)
         ext += e["x"]
         e["n"] = noms.get(ip, "maison (IP publique)" if chez_soi else ip)
+        # D ou vient une connexion qui n est pas d Internet : le type de ligne
+        # des connexions exterieures est, lui, dans `geo` (voir `type_ligne`).
+        if not e["x"]:
+            try:
+                e["k"] = "vpn" if ipaddress.ip_address(ip.replace("::ffff:", "")) in vpn else "lan"
+            except ValueError:
+                e["k"] = "lan"
+            if chez_soi:
+                e["k"] = "maison"
         # D ou vient une connexion exterieure : pays, ville, operateur. C est ce
         # qui dit si elle est inquietante (un telephone en 5G en France, ou un
         # hebergeur a l autre bout du monde). Cle : le nom affiche.
@@ -1081,11 +1197,14 @@ def securite_acces(etat):
         else:
             groupes.append(dict(e, c=1))
     # TOUTES les connexions des 24 h, pour la fenetre de la carte (05/10/2026),
-    # en tableaux courts : [heure, service, compte, machine, methode, ok, Internet].
-    # Bornees aux 600 plus recentes : une attaque en force brute ne doit pas
-    # faire gonfler un fichier que la page relit toutes les 20 s. `n` garde le
-    # vrai total, la fenetre dit quand la liste est coupee.
-    tous = [[e["t"], e["s"], e["u"], e["n"], e["r"], int(e["ok"]), int(e["x"])]
+    # en tableaux courts : [heure, service, compte, machine, methode, ok, Internet,
+    # appareil, duree en s (-1 : inconnue), encore active, reseau « lan », « vpn »
+    # ou « maison » (vide si Internet : voir `geo`)]. Les quatre derniers depuis
+    # le 06/12/2026. Bornees aux 600 plus recentes : une attaque en force brute
+    # ne doit pas faire gonfler un fichier que la page relit toutes les 20 s. `n`
+    # garde le vrai total, la fenetre dit quand la liste est coupee.
+    tous = [[e["t"], e["s"], e["u"], e["n"], e["r"], int(e["ok"]), int(e["x"]),
+             e.get("a", ""), e.get("d", -1), e.get("v", 0), e.get("k", "")]
             for e in sorted(ev, key=lambda e: -e["t"])[:600]]
     acces = {"now": sessions(noms), "log": groupes[:8], "ev": tous, "n": len(ev), "ext": ext, "geo": geo}
     return secu, acces

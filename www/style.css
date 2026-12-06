@@ -1282,6 +1282,9 @@ dialog.dlg[open]{position:fixed;inset:0;margin:auto}
 .jr .q{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jr .q small{color:var(--mut);font-size:.62rem}
 .jr .r{font-size:.6rem}
+/* Appareil et duree d une session UGOS, sous le compte et la machine (06/12/2026). */
+.jr .jd{grid-column:3/-1;margin-top:-5px;font-size:.62rem;color:#c9d3e3;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jr .r.ok{color:#8ce8a4}
 .jr .r.wn{color:#ffd08a}
 
