@@ -38,7 +38,9 @@ import ssl
 import struct
 import subprocess
 import sys
+import threading
 import time
+import urllib.request
 
 # ⚠️ CRON NE FOURNIT QU UN PATH MINIMAL, sans /usr/sbin ou vivent `nft`,
 # `dmidecode` et `runuser` : lance a la main tout marchait, par cron le pare-feu
@@ -678,6 +680,79 @@ HEBERGEUR = re.compile(
     r"nforce|ipxo|hosting|hoster|servers?|cloud|"
     r"data ?cent(er|re)|vpn)\b")
 
+# Type de ligne d une connexion exterieure (06/12/2026) : box fixe ou donnees
+# mobiles. L operateur seul ne le dit pas, Bouygues, Orange et SFR vendent les
+# deux sous le meme nom. Indices, du plus sur au moins sur :
+# 1. le nom inverse de l adresse, que chaque operateur donne a ses lignes.
+#    Releves du 06/12 : Free mobile « coucou-networks.fr », box « subs.proxad.net » ;
+#    Orange mobile « mobile.fr.orangecustomers.net », box « abo.wanadoo.fr » ;
+#    Bouygues box « abo.bbox.fr » ; SFR box « rev.sfr.net ».
+# 2. le nom de l operateur, quand il est propre au mobile (« Free Mobile »).
+# 3. le registre public du bloc d adresses (RIPE) : « BOUYGTEL-ISP-WIRELINE »,
+#    « Orange Mobile », « GPRS »… Necessaire pour Bouygues, dont les adresses
+#    mobiles, et certaines fixes, n ont pas de nom inverse.
+PTR_MOBILE = re.compile(r"(?i)(coucou-networks\.fr|\.mobile\.fr\.orangecustomers\.net"
+                        r"|(^|[.-])(mobile|gprs|lte|[345]g)([.-]|$))")
+PTR_FIXE = re.compile(r"(?i)(\.abo\.bbox\.fr|\.abo\.wanadoo\.fr|\.(subs|fbx)\.proxad\.net|\.rev\.sfr\.net"
+                      r"|numericable|(^|[.-])(x?dsl|ftth|fttb|fib(re|er)|cable|broadband)([.-]|$))")
+REG_MOBILE = re.compile(r"(?i)(mobile|gprs|\b[345]g\b|\blte\b|wireless)")
+REG_FIXE = re.compile(r"(?i)(wireline|\bx?dsl\b|ftth|fttb|fibre|fiber|broadband|freebox|livebox|bbox"
+                      r"|proxad|\bcable\b)")
+
+
+def nom_inverse(ip):
+    """Nom DNS inverse d une adresse, ou "". 4 s au plus : `gethostbyaddr` n a
+    pas de delai, et un resolveur muet bloquerait tout le collecteur. 2 s ne
+    suffisaient pas a un nom absent du cache du resolveur (mesure du 06/12)."""
+    r = {}
+
+    def cherche():
+        try:
+            r["n"] = socket.gethostbyaddr(ip)[0]
+        except (OSError, UnicodeError):
+            pass
+    t = threading.Thread(target=cherche, daemon=True)
+    t.start()
+    t.join(4)
+    return r.get("n", "")
+
+
+def registre(ip):
+    """Nom et remarques du bloc d adresses dans le registre public, ou "".
+    ⚠️ SEULE REQUETE VERS L EXTERIEUR DE LA CARTE : le RDAP du RIPE (registre
+    europeen, qui renvoie vers le bon registre ailleurs), une fois par adresse,
+    garde 30 jours avec la localisation. 3 s au plus, sans compte ni cle."""
+    req = urllib.request.Request("https://rdap.db.ripe.net/ip/" + ip,
+                                 headers={"Accept": "application/rdap+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            d = json.load(r)
+    except (OSError, ValueError):
+        return ""
+    return " ".join([d.get("name") or ""] + [" ".join(x.get("description") or [])
+                                             for x in d.get("remarks") or []])
+
+
+def type_ligne(ip, org, heb):
+    """« fixe », « mobile », « heb » (hebergeur ou VPN) ou "" (inconnu). Simple
+    indice, affiche comme tel, jamais une condition d alerte. Le registre n est
+    interroge que si rien d autre n a tranche."""
+    if heb:
+        return "heb"
+    ptr = nom_inverse(ip)
+    if PTR_MOBILE.search(ptr):
+        return "mobile"
+    if PTR_FIXE.search(ptr):
+        return "fixe"
+    if re.search(r"(?i)\bmobile\b", org or ""):
+        return "mobile"
+    reg = registre(ip)
+    if REG_MOBILE.search(reg):
+        return "mobile"
+    if REG_FIXE.search(reg):
+        return "fixe"
+    return ""
+
 
 def bases_geo():
     """Les deux bases DB-IP Lite (villes, operateurs), ouvertes une fois par
@@ -701,15 +776,19 @@ def nom_fr(x):
 
 
 def localiser(ip, etat):
-    """Adresse publique -> [code pays, pays, ville, operateur, hebergeur 0/1].
+    """Adresse publique -> [code pays, pays, ville, operateur, hebergeur 0/1,
+    type de ligne] (voir `type_ligne`).
     Gardee 30 jours dans l etat : une adresse revient souvent (meme telephone,
     meme attaquant), et la base ne change qu une fois par mois.
     ⚠️ La ville d une adresse MOBILE est souvent celle du coeur de reseau de
     l operateur, pas celle du telephone : le pays et l operateur sont fiables,
-    la ville est un indice."""
+    la ville est un indice. Meme chose pour les box Bouygues, reparties dans
+    toute la France a partir de grands blocs nationaux.
+    ⚠️ Une entree d avant le 06/12/2026 n a que cinq valeurs : refaite, sinon
+    la carte attendrait un mois avant d afficher le type de ligne."""
     cache = etat.setdefault("geo", {})
     c = cache.get(ip)
-    if c and MAINTENANT - c["t"] < 30 * 86400:
+    if c and MAINTENANT - c["t"] < 30 * 86400 and len(c["v"]) >= 6:
         return c["v"]
     ville, asn = bases_geo()
     if not ville and not asn:
@@ -721,8 +800,9 @@ def localiser(ip, etat):
         note("geolocalisation de %s : %s" % (ip, e))
         return None
     org = o.get("autonomous_system_organization", "")
+    heb = int(bool(org and HEBERGEUR.search(org)))
     v = [(g.get("country") or {}).get("iso_code", ""), nom_fr(g.get("country")), nom_fr(g.get("city")),
-         org, int(bool(org and HEBERGEUR.search(org)))]
+         org, heb, type_ligne(ip, org, heb)]
     cache[ip] = {"t": int(MAINTENANT), "v": v}
     return v
 

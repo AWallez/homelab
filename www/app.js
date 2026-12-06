@@ -779,9 +779,14 @@ const journal = (l, max) => {
    inquietante : un telephone en 5G en France n est pas un serveur loue a
    l autre bout du monde. Le pays et l operateur sont fiables ; la ville d une
    adresse MOBILE est souvent celle du reseau de l operateur, d ou son rang
-   second. « hébergeur ou VPN » est un indice tire du nom de l operateur. */
-const lieu = (g) => !g ? "" : [[g[2], g[1]].filter(Boolean).join(", "), g[3]].filter(Boolean).join(" · ")
-  + (g[4] ? " · hébergeur ou VPN" : "");
+   second. « hébergeur ou VPN » est un indice tire du nom de l operateur.
+   ⚠️ TYPE DE LIGNE (06/12/2026), 6e valeur : box fixe ou donnees mobiles,
+   deduit du nom inverse de l adresse et du registre (voir `type_ligne` dans
+   systeme.py). Un collecteur d avant n envoie que cinq valeurs : on n affiche
+   alors rien plutot que « inconnu », qui serait faux. */
+const LIGNE = { fixe: "box fixe", mobile: "données mobiles", heb: "hébergeur ou VPN" };
+const lieu = (g) => !g ? "" : [[g[2], g[1]].filter(Boolean).join(", "), g[3],
+  g.length > 5 ? LIGNE[g[5]] || "type de ligne inconnu" : g[4] ? LIGNE.heb : ""].filter(Boolean).join(" · ");
 
 /* Bloc « Depuis Internet » de la carte Acces, place EN TETE : c est la raison
    de l alerte. Le 08/10/2026, la connexion exterieure etait introuvable sous
