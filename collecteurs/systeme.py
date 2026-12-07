@@ -2118,7 +2118,12 @@ def journal(etat, out):
     a = out.get("acces") or {}
     geo = a.get("geo") or {}
     paquets = {}
-    for t, s, u, n, r, ok, x in a.get("ev") or []:
+    # ⚠️ LES SEPT PREMIERES VALEURS SEULEMENT (07/12/2026) : depuis le 06/12, une
+    # connexion en porte onze (appareil, duree, session active, reseau). Lue
+    # d un bloc, la liste faisait echouer tout le journal (« too many values to
+    # unpack ») pendant une journee.
+    for e in a.get("ev") or []:
+        t, s, u, n, r, ok, x = e[:7]
         if not x:
             continue
         k = "acc:%d:%s:%s:%d" % (t // 3600, n, s, ok)
