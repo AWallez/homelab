@@ -34,9 +34,14 @@ const RATIO_FIGE = 6 * 3600;
    une raison qui passe a la ligne ne commence jamais par « · ». */
 const SEP = "\u00a0· ";
 
+/* Minimum de ratio exige par un tracker : celui que son API donne (`min`,
+   releve par `ratios.sh`), sinon celui ecrit dans `site.js` (07/12/2026). Le
+   tracker peut le changer sans qu on ait a le recopier. */
+const seuilRatio = (x) => (x.vr && +x.vr.min) || TRACKERS.seuils[x.n] || 0;
+
 /* Trackers dont le ratio FRAIS est sous le minimum qu ils exigent. */
 const ratiosBas = (q) => { const now = Date.now() / 1000;
-  return (q.tr || []).filter(x => { const v = x.vr, c = TRACKERS.seuils[x.n];
+  return (q.tr || []).filter(x => { const v = x.vr, c = seuilRatio(x);
     return !!v && !v.inf && !!c && !!v.ts && now - v.ts <= RATIO_FIGE && +v.r < c; }); };
 
 /* Lien local d une carte, d apres son port dans `site.js`. */
@@ -549,7 +554,6 @@ GROUPS.push(
            bruit ; au-dela c est l information principale, car un cookie de session
            expire sans prevenir et un chiffre mort ne doit pas passer pour frais. */
         const AGE = 3 * 3600;
-        const SEUIL = TRACKERS.seuils;
         /* Ordre d affichage, du tracker le plus suivi au moins suivi (`site.js`).
            ⚠️ CE N EST PAS L ORDRE ALPHABETIQUE : il classe sur une initiale, ce
            qui ne veut rien dire pour qui lit la carte. Un tracker absent de cette
@@ -584,21 +588,24 @@ GROUPS.push(
             "relevé il y a " + anciennete(age) + " · valeur figée", "il y a " + anciennete(age));
           if (v.inf) return lig(t.n, "∞", "ok inf",
             vu || vol(v.up || 0) + " envoyés, rien reçu");
-          const c = SEUIL[t.n] || 1;
+          const exige = seuilRatio(t), c = exige || 1;
           /* Les volumes du tracker accompagnent la reference dans l infobulle :
              un ratio se lit mieux avec ce qu il divise. */
           const vols = (v.up != null && v.down != null)
             ? vol(v.up) + " envoyés, " + vol(v.down) + " reçus" : "";
-          const ref = SEUIL[t.n] ? "minimum " + vg(c.toFixed(2))
-                                 : "cible " + vg(c.toFixed(2));
+          const ref = exige ? "minimum " + vg(c.toFixed(2))
+                            : "cible " + vg(c.toFixed(2));
           return lig(t.n, vg((+v.r).toFixed(2)), v.r >= c ? "ok" : "wn",
             vu || (vols ? vols + " · " + ref : ref));
         };
         /* ⚠️ LES TRACKERS PUBLICS SONT ECARTES (09/10/2026) : sans compte, ils
            n ont aucun ratio a relever et s affichaient en « — », deux a quatre
-           selon la passe, ce qui faisait varier la hauteur de la carte. Reste
-           un tracker suivi (`site.js`) ou qui a un releve. */
-        const trs = (q.tr || []).filter(t => t.vr || ORDRE.includes(t.n))
+           selon la passe, ce qui faisait varier la hauteur de la carte.
+           ⚠️ SEULS RESTENT CEUX QUI ONT UN RELEVE (07/12/2026), donc ceux que
+           `ratios.sh` suit, c est-a-dire les indexeurs actifs de Prowlarr. La
+           liste de `site.js` ne sert plus qu a l ordre : TR4KER, retire de
+           Prowlarr, y restait et gardait sa ligne. */
+        const trs = (q.tr || []).filter(t => t.vr)
           .sort((a, b) => rang(a.n) - rang(b.n)
                          || (a.n || "").localeCompare(b.n || ""));
         return etatv(E[0], E[1], !!E[2])
@@ -647,7 +654,7 @@ GROUPS.push(
         if (q.etat === "firewalled") return "port entrant injoignable";
         if (q.etat !== "connected") return "le client n'a pas répondu";
         return ratiosBas(q).map(x => "ratio " + x.n + " à " + vg((+x.vr.r).toFixed(2))
-          + ", minimum " + vg(TRACKERS.seuils[x.n].toFixed(2))).join(SEP); } },
+          + ", minimum " + vg(seuilRatio(x).toFixed(2))).join(SEP); } },
     /* La carte etait VIDE — un en-tete, un voyant — et occupait la largeur entiere
        pour ne rien dire, alors que cross-seed tourne en permanence et qu un arret
        silencieux passerait inapercu.

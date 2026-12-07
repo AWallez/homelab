@@ -172,12 +172,18 @@ if [ "${LENT_VU:-0}" != "$LENT_V" ] || [ $((NOWS - LENT_T)) -ge 290 ]; then
   # --- cross-seed : sa base, en lecture seule ---
   # ⚠️ `-readonly` : le demon ecrit dans cette base, on ne s y invite pas. Le WAL
   # est lu au passage. `job_log.last_run` est en MILLISECONDES.
+  # ⚠️ INDEXEURS (07/12/2026) : cross-seed ne supprime jamais une ligne de
+  # `indexer`, il passe a `active=0` celui qui sort de sa configuration. Le
+  # total compte donc les seuls `active=1`, sinon TR4KER, retire, affichait
+  # « 2/3 » en orange. Joignable : configure, et pas limite EN CE MOMENT ; le
+  # statut RATE_LIMITED reste ecrit apres son echeance (`retry_after`, en ms).
   CSL=$(sqlite3 -readonly -separator '|' /volume1/docker/arr/cross-seed/cross-seed.db \
     "select ifnull((select last_run/1000 from job_log where name='search'),0),
             (select count(*) from decision where decision='MATCH'),
             (select count(*) from searchee),
-            (select count(*) from indexer where active=1),
-            (select count(*) from indexer);" 2>/dev/null)
+            (select count(*) from indexer where active=1 and (status is null or status='OK'
+               or retry_after is null or retry_after < strftime('%s','now')*1000)),
+            (select count(*) from indexer where active=1);" 2>/dev/null)
   CSRUN=""; CSM=""; CSS=""; CSIA=""; CSIT=""
   IFS='|' read -r CSRUN CSM CSS CSIA CSIT <<< "$CSL"
   for v in CSRUN CSM CSS CSIA CSIT; do case "${!v}" in ''|*[!0-9]*) printf -v "$v" 0;; esac; done

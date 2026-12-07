@@ -1170,8 +1170,15 @@ function corpsCarte(s, d) {
   const warn = etatCarte(s, d);
   const logo = s.ic ? `<img src="icons/${s.ic.includes(".") ? s.ic : s.ic + ".svg"}" alt="">` : esc(s.n.slice(0, 2).toUpperCase());
   const adr = [s.x && `<span class="dom lien" data-lien="${esc(s.x)}" title="${esc(s.x)}">${esc(label(s.x))}</span>`, s.u && `<span class="port">:${esc(s.u.split(":").pop())}</span>`].filter(Boolean).join("");
+  /* ⚠️ LE CHEVRON EST COLLE AU DERNIER MOT DU NOM (07/12/2026). Element a part
+     dans un titre qui passe a la ligne (`flex-wrap`), il partait seul sur une
+     ligne quand le nom remplissait la carte : « Mises a jour », puis « > »,
+     puis la description. Meme regle que pour les disques. */
+  const fin = s.n.lastIndexOf(" ") + 1;
+  const nom = s.pop ? esc(s.n.slice(0, fin)) + `<span class="colle">${esc(s.n.slice(fin))}`
+    + `<i class="ouvre" aria-hidden="true"></i></span>` : esc(s.n);
   const body = `<div class="head"><span class="chip">${logo}</span>
-      <div class="txt"><h3><span class="nom">${esc(s.n)}</span>${s.pop ? '<i class="ouvre" aria-hidden="true"></i>' : ""}${adr ? `<span class="adr">${adr}</span>` : ""}</h3>
+      <div class="txt"><h3><span class="nom">${nom}</span>${adr ? `<span class="adr">${adr}</span>` : ""}</h3>
         <p>${esc(s.d)}</p></div>
       ${s.per ? periode(s.n) : ""}<i class="dot${warn ? " " + niveau(s, warn) : ""}"></i></div>
     ${viz ? `<div class="vizb">${viz}</div>` : ""}

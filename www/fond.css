@@ -1516,6 +1516,10 @@ body[data-fige="1"] .aurora { filter: grayscale(1) brightness(.8); transition: f
 .head .ouvre { width: 7px; height: 7px; flex: none; margin-left: -2px; opacity: .55;
   border-right: 1.5px solid var(--mut); border-bottom: 1.5px solid var(--mut);
   transform: rotate(-45deg); transition: opacity .2s }
+/* Le chevron vit dans le nom, colle a son dernier mot (07/12/2026) : il ne
+   part plus seul a la ligne. Meme ecart qu avant (8 px de `gap` moins 2). */
+.head .colle { white-space: nowrap }
+.head .colle .ouvre { display: inline-block; margin-left: 6px; vertical-align: .14em }
 .card.clic:hover .head .ouvre { opacity: 1 }
 #groups.compact .head .ouvre { display: none }
 
