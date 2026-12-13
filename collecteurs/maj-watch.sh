@@ -1,5 +1,6 @@
 #!/bin/bash
-# Exécute ce que la page demande : mettre à jour des conteneurs, ou changer leur mode.
+# Exécute ce que la page demande : mettre à jour des conteneurs, changer leur
+# mode, ou relever les versions disponibles.
 #
 # La page dépose `data/trigger.json` (seul fichier inscriptible, en PUT) ; ce
 # script, lancé chaque minute par le cron root, le lit toutes les 5 s et passe
@@ -13,6 +14,7 @@ set -uo pipefail
 D=/volume1/docker/homelab/www/data
 TRIG=$D/trigger.json; ST=$D/maj-status.json; LOCK=/var/lock/maj-watch.lock
 OUTIL=/volume1/docker/tools/compose-auto-update
+MAJ=/volume1/docker/homelab/www/maj.json   # export de compose-auto-update, relu après un relevé
 
 cau() { (cd "$OUTIL" && python3 -m compose_auto_update --config "$OUTIL/config.toml" "$@"); }
 
@@ -72,6 +74,26 @@ run() {
       done
       if [ -z "$RATES" ]; then st "done" "terminé : $OK conteneur(s) mis à jour"
       else st "done" "terminé, en échec :$RATES ; la raison est affichée sur la ligne" false; fi ;;
+
+    # Relevé à la demande (13/12/2026) : les versions disponibles, sans rien
+    # installer. Le nombre trouvé est relu dans l'export que le relevé vient
+    # d'écrire ; illisible, le message s'en passe plutôt que d'annoncer « rien ».
+    releve)
+      rm -f "$TRIG"
+      st running "relevé des versions en cours"
+      cau releve 2>&1 | journaliser
+      case "${PIPESTATUS[0]}" in
+        0) N=$(jq -r '.dernier_releve.disponibles // ""' "$MAJ" 2>/dev/null)
+           [[ "$N" =~ ^[0-9]+$ ]] || N=""
+           case "$N" in
+             "") st "done" "relevé terminé" ;;
+             0) st "done" "relevé terminé : rien de nouveau" ;;
+             1) st "done" "relevé terminé : 1 version disponible" ;;
+             *) st "done" "relevé terminé : $N versions disponibles" ;;
+           esac ;;
+        3) st "done" "une passe est en cours, réessaie dans quelques minutes" false ;;
+        *) st "done" "relevé en échec (journalctl -t compose-auto-update)" false ;;
+      esac ;;
 
     *) rm -f "$TRIG"; st "done" "action inconnue" false ;;
   esac

@@ -354,6 +354,20 @@ a.chip:hover{border-color:rgba(255,255,255,.34)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .dlg button.go.ok{border-color:rgba(52,199,89,.55);color:#7ee39a;background:rgba(52,199,89,.14)}
 
+/* ---- « Vérifier maintenant » (13/12/2026) ----
+   Neutre : l orange reste a « Mettre a jour ». La date du dernier releve vit
+   dans le bouton, en retrait apres un point median. Pendant la verification,
+   la roue de `.go.busy` en blanc, sans le delave d un bouton desactive. A deux
+   boutons, la rangee passe a la ligne sur telephone plutot que de deborder. */
+.dlg button.rel small{margin-left:.4em;font-size:.7rem;color:var(--mut)}
+.dlg button.rel small::before{content:"· "}
+.dlg button.rel.busy{position:relative;padding-left:2.1rem}
+.dlg button.rel.busy:disabled{opacity:1;color:var(--ink)}
+.dlg button.rel.busy::before{content:"";position:absolute;left:.9rem;top:50%;margin-top:-8px;
+  width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.22);
+  border-top-color:var(--ink);animation:spin .8s linear infinite}
+.dlg .row.centre{flex-wrap:wrap}
+
 /* ---- Fenêtre des mises à jour : lisible sur petit écran ---- */
 .dlg{width:min(540px,94%)}
 .sub2{font-size:.66rem;color:rgba(138,148,166,.65);line-height:1.35}

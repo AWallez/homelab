@@ -2209,6 +2209,14 @@ function paintUpd(maj, note, vers) {
   // ⚠️ Le service est peut-être arrêté : ces blocages-là s'affichent en urgence.
   const URGENT = ["retour_arriere", "interrompue"];
   const quand = (s) => s ? `${s.slice(8, 10)}/${s.slice(5, 7)} à ${s.slice(11, 16)}` : "?";
+  /* « à 10:31 », « hier à 22:26 » ou « le 12/12 à 22:26 » : la date du relevé
+     dans son bouton, la plus courte qui reste juste. */
+  const jourDe = (s) => {
+    const iso = (d) => `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
+    const auj = new Date(), hier = new Date(auj.getFullYear(), auj.getMonth(), auj.getDate() - 1);
+    return s.slice(0, 10) === iso(auj) ? `à ${s.slice(11, 16)}`
+      : s.slice(0, 10) === iso(hier) ? `hier à ${s.slice(11, 16)}` : `le ${quand(s)}`;
+  };
 
   const rangee = (n, v, s) => {
     s = s || {};
@@ -2289,23 +2297,25 @@ function paintUpd(maj, note, vers) {
       ? `${nAtt} à faire à la main${nBloc ? `, dont ${nBloc} bloqué${nBloc > 1 ? "s" : ""}` : ""}`
       : "rien à faire à la main"}${nNuit ? ` · ${nNuit} installée${nNuit > 1 ? "s" : ""} seule${nNuit > 1 ? "s" : ""} à 7 h` : ""}</p>
     <p class="sub2">Les actions en tête, puis du plus récemment mis à jour au plus ancien${
-      maj && maj.derniere_passe ? ` · dernière passe le ${esc(quand(maj.derniere_passe.fin))}` : ""}${
-      maj && maj.dernier_releve ? ` · relevé le ${esc(quand(maj.dernier_releve.fin))}` : ""}</p>
+      maj && maj.derniere_passe ? ` · dernière passe le ${esc(quand(maj.derniere_passe.fin))}` : ""}</p>
     <div class="scroll">
       ${fusion.length
         ? `<ul class="hist">${fusion.map(ligne).join("")}</ul>`
         : `<div class="majv">Aucun conteneur relevé</div>`}
     </div>
     <p class="etat" id="mst">${esc(note || "")}</p>
-    <div class="row centre">${nAtt || nNuit ? '<button type="button" id="mgo" class="go" disabled>Aucune mise à jour sélectionnée</button>' : ""}</div></form>`;
+    <div class="row centre"><button type="button" id="mrel" class="rel">Vérifier maintenant${
+      maj && maj.dernier_releve && maj.dernier_releve.fin
+        ? `<small>relevé ${esc(jourDe(maj.dernier_releve.fin))}</small>` : ""}</button>${
+      nAtt || nNuit ? '<button type="button" id="mgo" class="go" disabled>Aucune mise à jour sélectionnée</button>' : ""}</div></form>`;
 
-  const d = dlg(), st = d.querySelector("#mst"), go = d.querySelector("#mgo");
+  const d = dlg(), st = d.querySelector("#mst"), go = d.querySelector("#mgo"), rel = d.querySelector("#mrel");
   const boxes = [...d.querySelectorAll('input[type="checkbox"]')];
   const modes = [...d.querySelectorAll("button.mode")];
   const sync = () => { const n = boxes.filter(b => b.checked).length;
     if (go) { go.disabled = !n; go.textContent = n ? `Mettre à jour (${n})` : "Aucune mise à jour sélectionnée"; } };
   boxes.forEach(b => b.onchange = sync); sync();
-  const figer = (oui) => { boxes.forEach(b => b.disabled = oui); modes.forEach(b => b.disabled = oui); };
+  const figer = (oui) => { boxes.forEach(b => b.disabled = oui); modes.forEach(b => b.disabled = oui); rel.disabled = oui; };
 
   /* Une demande = un fichier déposé en PUT, puis on suit `maj-status.json`
      jusqu'à « done ». Commun aux deux actions : mettre à jour, changer de mode.
@@ -2346,6 +2356,30 @@ function paintUpd(maj, note, vers) {
 
   modes.forEach(b => b.addEventListener("click", () =>
     demander({ action: "mode", nom: b.dataset.n, mode: b.dataset.m })));
+
+  /* VERIFIER MAINTENANT (13/12/2026, demande) : un releve des versions hors de
+     ses cinq passages du jour. Il n installe rien ; compose-auto-update refuse
+     deja de tourner deux fois a la fois. Le message de fin vient de
+     `maj-watch.sh`, et la fenetre se redessine avec le nouveau `maj.json`. */
+  rel.addEventListener("click", async () => {
+    rel.className = "rel busy"; rel.textContent = "Vérification en cours";
+    if (DEMO) {
+      /* Aucun veilleur derriere la demonstration : la machine repond seule,
+         apres un delai qui laisse voir l attente (voir `pcDemo`). */
+      figer(true); if (go) go.disabled = true;
+      st.textContent = "⏳ relevé des versions en cours";
+      setTimeout(async () => {
+        const m = await getMaj(), n = (m.dernier_releve && m.dernier_releve.disponibles) || 0;
+        m.dernier_releve = { ...(m.dernier_releve || {}), fin: isoLocal(Date.now()) };
+        paintUpd(m, "✅ relevé terminé : " + (n ? `${n} version${n > 1 ? "s" : ""} disponible${n > 1 ? "s" : ""}`
+          : "rien de nouveau"), await getVersions());
+      }, 2600);
+      return;
+    }
+    if (!await demander({ action: "releve" })) {
+      rel.className = "rel"; rel.textContent = "Réessayer"; rel.disabled = false;
+    }
+  });
 
   if (!go) return;
   go.addEventListener("click", async () => {

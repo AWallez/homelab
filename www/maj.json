@@ -5,6 +5,10 @@
     "fin": "2026-03-14T07:44:31+01:00",
     "bilan": "1 mise(s) à jour, 1 erreur(s), 1 en attente, 1 nouveau(x)"
   },
+  "dernier_releve": {
+    "fin": "2026-03-14T12:47:19+01:00",
+    "disponibles": 2
+  },
   "conteneurs": {
     "arr-soustitres": {
       "mode": "auto",
