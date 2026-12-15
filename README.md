@@ -77,7 +77,8 @@ history-min.sh      1 min  ──>  history-min.json ──┼──>     cartes
 history-build.sh    1 min  ──>  history.json     ──┤        app.js    (la page)
 containers.sh       5 min  ──>  containers.json  ──┤        style.css + fond.css
 smart.sh              1 j  ──>  smart.json       ──┤
-compose-auto-update   1 j  ──>  maj.json         ──┘        servis par nginx
+compose-auto-update   1 j  ──>  maj.json         ──┤        servis par nginx
+maj-code.sh        30 min  ──>  code.json        ──┘
 ```
 
 Aucune écriture concurrente : **chaque script écrit son propre fichier**, et la page les assemble. Toutes les écritures sont atomiques, fichier temporaire puis renommage, ce qui garantit que le serveur ne sert jamais un JSON à moitié écrit.
@@ -135,6 +136,8 @@ Le mode démonstration **s'active par la présence d'un fichier**. En production
 Les mises à jour des conteneurs sont confiées à **[compose-auto-update](https://github.com/AWallez/compose-auto-update)**, un outil écrit à part pour remplacer Watchtower après trois pannes de supervision silencieuses. Il télécharge, copie les données, recrée, vérifie, et revient en arrière si la nouvelle version ne tient pas.
 
 Les deux projets se parlent par un seul fichier. L'outil écrit l'état de chaque conteneur dans `maj.json` ; la fenêtre des mises à jour le lit, ajoute à chaque ligne un bouton pour passer le conteneur d'automatique à manuel, et affiche la raison et la marche à suivre quand une mise à jour a échoué. Les demandes faites depuis la page passent par `collecteurs/maj-watch.sh`, qui les confie à l'outil.
+
+Le code du [portfolio](https://github.com/AWallez/portfolio) passe par la même fenêtre. Un script de ce dépôt, `infra/maj-dependances.py`, met en ligne seul chaque matin les correctifs de dépendances npm et garde les majeures pour une relecture. `collecteurs/maj-code.sh` publie son relevé dans `code.json`, et la fenêtre range chaque application avec les conteneurs, selon ce qui attend un geste.
 
 ## Un mot sur la documentation
 

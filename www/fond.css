@@ -925,6 +925,27 @@ dialog.dlg::after {
   white-space: pre-wrap; word-break: break-word;
 }
 
+/* Le code du portfolio (15/12/2026). Le badge « npm » est neutre, gris : il dit
+   ce qu'est la ligne, pas son état, et ne doit pas se confondre avec les badges
+   bleus et orange. Un encadré peut réunir plusieurs sujets (une majeure et une
+   image) : un souffle entre eux, et le lien vers la demande GitHub souligné. */
+.hist .rq.npm-rq { color: var(--mut); background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.16) }
+.hist .motif .mi + .mi { margin-top: 6px }
+.hist .motif a { color: inherit; text-decoration: underline; text-underline-offset: 2px }
+.hist .motif a:focus-visible { outline: 2px solid var(--sbl); outline-offset: 2px; border-radius: 3px }
+
+/* Les sections de la fenêtre (« À faire », « Cette nuit »…) et les piles
+   repliées de « À jour ». ⚠️ Le chevron sur l'axe du texte : `.grp-h .chev` est
+   en `baseline` (style.css), et une boîte vide se pose sur la ligne de base,
+   4,5 px trop haut ici. */
+.dlg .scroll > .psec { margin: 16px 2px 4px }
+.dlg .scroll > .psec:first-child { margin-top: 2px }
+.dlg .scroll details.grp { margin-top: 2px }
+.dlg .scroll details.grp > summary.grp-h { padding: 9px 4px; align-items: center }
+.dlg .scroll details.grp > ul.hist { margin: 4px 0 8px }
+.dlg .scroll details.grp > summary.grp-h .chev { align-self: center; transform: translateY(0) rotate(-45deg) }
+.dlg .scroll details.grp[open] > summary.grp-h .chev { transform: translateY(-2px) rotate(45deg) }
+
 @media (max-width: 600px) {
   /* Tout ne tient plus sur une rangée : la version passe sous le nom pour TOUTES
      les lignes, actionnables comprises. Restent sur la première : case, date,

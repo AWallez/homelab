@@ -825,9 +825,14 @@ GROUPS.push(
           .concat(att.length > 4 ? [["+ " + (att.length - 4)]] : [])
           .concat(nuit && u.total > 0 ? [[nuit + " seul" + (nuit > 1 ? "s" : "") + " à 7 h"]] : [])
           .concat(ctl ? [ctl] : []);
+        /* Le code du portfolio (`code`, 15/12/2026) compte avec les conteneurs :
+           le nombre dit ce qui l'est, conteneurs, applications, ou les deux. */
+        const nApp = att.filter(x => x.code).length, nCont = att.length - nApp;
+        const s = u.total > 1 ? "s" : "";
         return (u.total > 0
-              ? hero(u.total, "conteneur" + (u.total > 1 ? "s" : "")
-                     + "<br>à mettre à jour", "ta")
+              ? hero(u.total, !nApp ? "conteneur" + s + "<br>à mettre à jour"
+                     : !nCont ? "application" + s + "<br>à mettre à jour"
+                     : "mise" + s + " à jour<br>à faire", "ta")
               : sans ? `<div class="note">Relevé des mises à jour ${perdu ? "indisponible" : "en attente"}</div>`
               : nuit ? calme("<b>Rien à faire</b> — " + nuit + " mise" + (nuit > 1 ? "s" : "")
                       + " à jour automatique" + (nuit > 1 ? "s" : "") + " à 7 h")

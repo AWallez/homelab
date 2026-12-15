@@ -65,11 +65,16 @@ run() {
         *) st "done" "$NOM : changement refusé (journalctl -t compose-auto-update)" false ;;
       esac ;;
 
+    # Conteneurs (`items`) et, depuis le 15/12/2026, code du portfolio (`apps`)
+    # cochés ensemble : les conteneurs d'abord, puis le code.
     appliquer)
-      SEL=$(jq -r '.items[]?' "$TRIG" 2>/dev/null | tr -d '\r'); rm -f "$TRIG"
+      SEL=$(jq -r '.items[]?' "$TRIG" 2>/dev/null | tr -d '\r')
+      SELA=$(jq -r '.apps[]?' "$TRIG" 2>/dev/null | tr -d '\r'); rm -f "$TRIG"
       LISTE=""; for c in $SEL; do nom_valide "$c" && LISTE="$LISTE $c"; done
-      [ -z "$LISTE" ] && { st "done" "aucun conteneur reconnu" false; return 0; }
-      OK=0; RATES=""
+      APPS=""; NOMS=""
+      for a in $SELA; do nom_valide "$a" && { APPS="$APPS $a"; NOMS="${NOMS:+$NOMS, }$(appli "$a")"; }; done
+      [ -z "$LISTE$APPS" ] && { st "done" "aucun conteneur reconnu" false; return 0; }
+      OK=0; RATES=""; FAIT=""
       for c in $LISTE; do
         st running "mise à jour de $c"
         cau appliquer "$c" 2>&1 | journaliser
@@ -79,8 +84,26 @@ run() {
           *) RATES="$RATES $c" ;;
         esac
       done
-      if [ -z "$RATES" ]; then st "done" "terminé : $OK conteneur(s) mis à jour"
-      else st "done" "terminé, en échec :$RATES ; la raison est affichée sur la ligne" false; fi ;;
+      [ -n "$LISTE" ] && FAIT="$OK conteneur(s) mis à jour"
+      # L'échec du code n'est pas affiché sur sa ligne : il est dit à part.
+      RATEC=""
+      if [ -n "$APPS" ]; then
+        st running "déploiement en cours : $NOMS (quelques minutes)"
+        # shellcheck disable=SC2086  # une application par mot
+        "$CODE" deployer $APPS
+        case $? in
+          0) FAIT="${FAIT:+$FAIT, }en ligne : $NOMS" ;;
+          3) RATEC="un déploiement était déjà en cours, $NOMS à relancer" ;;
+          *) RATEC="déploiement en échec : $NOMS (sudo journalctl -t maj-dependances)" ;;
+        esac
+      fi
+      if [ -z "$RATES$RATEC" ]; then st "done" "terminé : $FAIT"
+      elif [ -z "$APPS" ]; then st "done" "terminé, en échec :$RATES ; la raison est affichée sur la ligne" false
+      else
+        M="terminé${FAIT:+ : $FAIT}"
+        [ -n "$RATES" ] && M="$M ; en échec :$RATES, la raison est affichée sur la ligne"
+        st "done" "$M${RATEC:+ ; $RATEC}" false
+      fi ;;
 
     # Relevé à la demande (13/12/2026) : les versions disponibles, sans rien
     # installer. Le nombre trouvé est relu dans l'export que le relevé vient
@@ -117,7 +140,7 @@ run() {
       case $? in
         0) st "done" "en ligne : $NOMS" ;;
         3) st "done" "un déploiement est déjà en cours, réessaie dans quelques minutes" false ;;
-        *) st "done" "déploiement en échec (journalctl -t maj-dependances)" false ;;
+        *) st "done" "déploiement en échec (sudo journalctl -t maj-dependances)" false ;;
       esac ;;
 
     code-mode)
@@ -130,7 +153,7 @@ run() {
       case $? in
         0) st "done" "$(appli "$APP") passe en $MODE" ;;
         3) st "done" "un déploiement est en cours, réessaie dans quelques minutes" false ;;
-        *) st "done" "changement refusé (journalctl -t maj-dependances)" false ;;
+        *) st "done" "changement refusé (sudo journalctl -t maj-dependances)" false ;;
       esac ;;
 
     *) rm -f "$TRIG"; st "done" "action inconnue" false ;;

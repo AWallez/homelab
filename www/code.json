@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "releve_le": "2026-12-15T10:35:04+01:00",
+  "occupe": false,
+  "depot": "https://github.com/AWallez/portfolio",
+  "github": null,
+  "matin": { "le": "2026-12-15T07:30:02+01:00", "deployes": [], "echecs": [], "github": null },
+  "derniere_action": null,
+  "apps": [
+    {
+      "id": "web", "nom": "portfolio · site", "conteneur": "portfolio-web", "mode": "auto", "etat": "faire",
+      "en_service": "4f2a9c1",
+      "cadres": [["React", "19.3.1"], ["Vite", "8.4.2"], ["Tailwind", "4.3.5"]],
+      "a_jour": true, "part_seule": false, "raisons": [], "attente": [],
+      "demandes": [
+        { "numero": 22, "titre": "chore(deps-dev): bump the majeures group across 1 directory with 2 updates",
+          "url": "https://github.com/AWallez/portfolio/pulls", "ouverte_le": "2026-12-15T12:18:29Z",
+          "genre": "majeure", "ci": "verte", "fusion_auto": false,
+          "paquets": [["@testing-library/jest-dom", "7.0.1", "8.0.0"], ["jsdom", "30.1.3", "31.2.0"]] },
+        { "numero": 15, "titre": "chore(deps): bump node from 22-alpine to 26-alpine in /frontend",
+          "url": "https://github.com/AWallez/portfolio/pulls", "ouverte_le": "2026-12-15T12:16:20Z",
+          "genre": "image", "ci": "verte", "fusion_auto": false,
+          "paquets": [["node", "22-alpine", "26-alpine"]] }
+      ]
+    },
+    {
+      "id": "api", "nom": "portfolio · API", "conteneur": "portfolio-api", "mode": "auto", "etat": "nuit",
+      "en_service": "4f2a9c1",
+      "cadres": [["Fastify", "5.12.9"], ["Node", "22"]],
+      "a_jour": false, "part_seule": true, "raisons": [],
+      "attente": [
+        { "sha": "9b3e0d7", "titre": "chore(deps): bump fastify from 5.12.9 to 5.12.10 in /backend",
+          "le": "2026-12-15T09:12:44+01:00", "dependabot": true, "ci": "verte", "raison": null,
+          "paquets": [["fastify", "5.12.9", "5.12.10"]] }
+      ],
+      "demandes": []
+    },
+    {
+      "id": "admin", "nom": "portfolio · CRM", "conteneur": "portfolio-admin", "mode": "auto", "etat": "savoir",
+      "en_service": "4f2a9c1",
+      "cadres": [["Fastify", "5.12.9"], ["React", "19.3.1"], ["Vite", "8.4.2"], ["Node", "22"]],
+      "a_jour": true, "part_seule": false, "raisons": [], "attente": [],
+      "demandes": [
+        { "numero": 23, "titre": "chore(deps): bump vite from 8.4.2 to 8.4.3 in /admin/web",
+          "url": "https://github.com/AWallez/portfolio/pulls", "ouverte_le": "2026-12-15T09:58:10Z",
+          "genre": "correctifs", "ci": "en cours", "fusion_auto": true,
+          "paquets": [["vite", "8.4.2", "8.4.3"]] }
+      ]
+    }
+  ],
+  "autres": []
+}

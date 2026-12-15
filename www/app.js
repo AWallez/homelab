@@ -2136,6 +2136,8 @@ function molette(el) {
 }
 
 let majTimer = null;
+// Les piles dépliées dans « À jour » : elles le restent quand la fenêtre se redessine.
+const MAJ_OUVERTS = new Set();
 
 /* ⚠️ DEPUIS LE 25/09/2026, LA SOURCE EST `maj.json`, écrit par compose-auto-update
    à chaque passe et après chaque action demandée depuis cette page. Il remplace
@@ -2163,6 +2165,14 @@ async function getMaj() {
 async function getVersions() {
   return versionsDemo(await lireOu("versions.json", { items: [] }));
 }
+/* LE CODE DU PORTFOLIO (15/12/2026) : `code.json`, publié par `maj-code.sh` à
+   partir du relevé de `infra/maj-dependances.py` (dépôt du portfolio). Chaque
+   application y porte déjà sa section (`etat`), décidée et testée là-bas : la
+   fenêtre et la carte disent ainsi la même chose. Absent, la fenêtre n'affiche
+   que les conteneurs. */
+async function getCode() {
+  return codeDemo(await lireOu("code.json", null));
+}
 async function majState() {
   return lireOu("data/maj-status.json", "", true);
 }
@@ -2184,7 +2194,7 @@ async function majState() {
 
    Les cases à cocher restent réservées aux conteneurs qui ont quelque chose à
    appliquer : une nouvelle version, ou un blocage à lever. */
-function paintUpd(maj, note, vers) {
+function paintUpd(maj, note, vers, code) {
   const suivis = (maj && maj.conteneurs) || {};
   // Laissés de côté volontairement (image construite sur place, exclusion) :
   // on l'affiche, sinon une ligne sans bouton de mode ressemble à un oubli.
@@ -2255,11 +2265,6 @@ function paintUpd(maj, note, vers) {
   // étiquettes dépassées, puis l'inventaire.
   fusion.sort((a, b) => (!!b.bloc - !!a.bloc) || (b.upd - a.upd) || (b.nuit - a.nuit)
                         || (!!b.et - !!a.et) || (b.ts - a.ts));
-  const nAtt = fusion.filter(x => x.upd).length;
-  const nNuit = fusion.filter(x => x.nuit).length;
-  const nBloc = fusion.filter(x => x.bloc).length;
-  const nAuto = fusion.filter(x => x.mode === "auto").length;
-  const nEt = fusion.filter(x => x.et).length;
 
   const motif = (x) => {
     if (!x.bloc && !x.avert.length) return "";
@@ -2306,25 +2311,124 @@ function paintUpd(maj, note, vers) {
           : `<span class="mode vide"></span>`}
       ${motif(x)}${etiquette(x)}</li>`;
 
-  dlg().innerHTML = `<form method="dialog"><h3>Conteneurs et mises à jour</h3>
-    <p class="sub">${fusion.length} conteneurs · ${nAuto} en automatique · ${nAtt
-      ? `${nAtt} à faire à la main${nBloc ? `, dont ${nBloc} bloqué${nBloc > 1 ? "s" : ""}` : ""}`
-      : "rien à faire à la main"}${nNuit ? ` · ${nNuit} installée${nNuit > 1 ? "s" : ""} seule${nNuit > 1 ? "s" : ""} à 7 h` : ""}${
-      nEt ? ` · ${nEt} étiquette${nEt > 1 ? "s" : ""} plus récente${nEt > 1 ? "s" : ""}` : ""}</p>
-    <p class="sub2">Les actions en tête, puis du plus récemment mis à jour au plus ancien${
-      maj && maj.derniere_passe ? ` · dernière passe le ${esc(quand(maj.derniere_passe.fin))}` : ""}</p>
+  /* ⚠️ LE CODE DU PORTFOLIO (15/12/2026) : une ligne par application (site,
+     API, CRM), badge « npm ». Elle ne remplace PAS la ligne du conteneur du même
+     service : celle-ci suit l'image de base (nginx, node), mise à jour par
+     compose-auto-update ; celle-là suit les paquets npm, déployés par
+     maj-dependances.py. Deux sujets, deux modes. */
+  const apps = (code && Array.isArray(code.apps)) ? code.apps : [];
+  const parNom = new Map(vit.map(v => [v.n, v]));
+  const echecsMatin = new Set(((code && code.matin && code.matin.echecs) || []).map(e => e.app));
+  const surGithub = (u) => typeof u === "string" && /^https:\/\/github\.com\//.test(u);
+  const paq = (l) => (l || []).map(([nom, de, a]) => `${nom} ${de} → ${a}`).join(", ");
+  const CI = { verte: "CI verte", rouge: "CI rouge", "en cours": "CI en cours", inconnue: "CI non vérifiée" };
+  const DEMANDE = { majeure: "Majeure à valider sur GitHub", image: "Image à valider sur GitHub" };
+  const pl = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
+
+  const ligneCode = (c, k) => {
+    const a = c.app, att = a.attente || [], dem = a.demandes || [];
+    // Sans version connue (conteneur arrêté, image construite hors de deploy.sh),
+    // un déploiement remet les choses en ordre : la ligne se coche.
+    const inconnu = !a.en_service, nuit = a.etat === "nuit";
+    const act = att.length > 0 || inconnu;
+    const tous = att.flatMap(x => x.paquets || []);
+    const hv = inconnu ? "version inconnue"
+      : act ? (tous.length ? pl(tous.length, nuit ? "correctif" : "paquet") : pl(att.length, "commit"))
+      : (a.cadres || []).slice(0, 2).map(([n, v]) => `${n} ${String(v).split(".").slice(0, 2).join(".")}`).join(" · ");
+    const lien = dem.find(d => surGithub(d.url));
+    const href = lien ? lien.url : surGithub(code.depot) ? code.depot + "/pulls" : "";
+    // Les encadrés : orange ce qui attend un geste, bleu ce qui avance seul.
+    const faire = [], info = [];
+    if (act && echecsMatin.has(a.id))
+      faire.push(["Déploiement du matin en échec",
+        "Si le service ne redémarrait pas sain, deploy.sh a remis la version précédente. Détail : sudo journalctl -t maj-dependances."]);
+    if (inconnu) faire.push(["Version en service inconnue",
+      "Le conteneur ne dit pas de quel commit il vient : arrêté, ou construit hors de deploy.sh. Le déployer remet les choses en ordre."]);
+    if (att.length && !nuit) {
+      const lignes = att.map(x => `${x.paquets && x.paquets.length ? paq(x.paquets) : x.titre}${x.raison ? ` (${x.raison})` : ""}`);
+      // deploy.sh tire tout main : un commit non sûr d'infra/ partirait avec.
+      for (const r of a.raisons || []) {
+        const m = /^(\w+) partirait avec \((.+)\)$/.exec(r);
+        if (m) lignes.push(`Déployer mettrait aussi en ligne le commit ${m[1]} (${m[2]}) : deploy.sh tire tout main.`);
+      }
+      faire.push([a.mode === "manuel" ? "Mode manuel, à déployer"
+        : att.every(x => x.dependabot) ? "Fusionné, à déployer" : "À déployer", lignes.join(" · ")]);
+    }
+    if (nuit) info.push(["Correctifs prêts",
+      `${paq(tous)}. Déployés seuls à 7 h 30, avec retour arrière si le service ne redémarre pas sain.`]);
+    for (const d of dem) {
+      const corps = `${paq(d.paquets)}${d.paquets && d.paquets.length ? " · " : ""}${CI[d.ci] || d.ci}`;
+      const ln = surGithub(d.url) ? ` · <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">demande #${esc(d.numero)}</a>` : "";
+      if (DEMANDE[d.genre]) faire.push([DEMANDE[d.genre], corps, ln]);
+      else if (d.ci === "rouge") faire.push(["Correctifs bloqués par la CI", corps, ln]);
+      else info.push(["Correctifs en route", `${corps}, fusion automatique dès qu'elle est verte`, ln]);
+    }
+    const encadre = (cl, l) => l.length ? `<div class="motif${cl}">${l.map(([t, txt, ln]) =>
+      `<div class="mi"><b>${esc(t)}</b>${esc(txt)}${ln || ""}</div>`).join("")}</div>` : "";
+    const mode = a.mode === "manuel" ? "manuel" : "auto";
+    return `<li class="${act ? "att " : ""}code">
+      ${act ? `<input type="checkbox" id="c${k}" value="${esc(a.id)}" data-code="1">` : `<span class="pastille"></span>`}
+      <span class="hd">${esc(c.d)}</span>
+      <label class="hn" ${act ? `for="c${k}"` : ""}><span class="hnom">${esc(a.nom)}</span><span class="rq npm-rq" title="Les paquets npm du code de l'appli (React, Vite, Fastify…), pas un conteneur">npm</span>${
+        nuit ? '<span class="rq ri" title="Correctifs sans risque : déployés seuls à 7 h 30, avec retour arrière.">seul à 7 h 30</span>' : ""}</label>
+      <span class="hv" title="${esc((a.cadres || []).map(([n, v]) => `${n} ${v}`).join(" · "))}"><b>${esc(hv)}</b></span>
+      ${href ? `<a class="hl" href="${esc(href)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : `<span class="hl vide">—</span>`}
+      <button type="button" class="mode ${mode}" data-code="${esc(a.id)}" data-m="${mode === "auto" ? "manuel" : "auto"}" title="${mode === "auto"
+        ? "Correctifs déployés seuls à 7 h 30 ; les majeures attendent ton accord. Cliquer pour passer en manuel."
+        : "Rien ne part seul : tu déploies depuis cette fenêtre. Cliquer pour passer en automatique."}">${mode}</button>
+      ${encadre("", faire)}${encadre(" info", info)}</li>`;
+  };
+
+  /* ⚠️ RANGÉ PAR CE QUI ATTEND (maquette 3, validée le 15/12/2026) : ce qui
+     attend un geste, puis ce qui partira seul, puis ce qu'il faut savoir, puis
+     le reste, replié par pile (`PILES` de `site.js`, comme la fenêtre des
+     conteneurs : aucune liste de plus à tenir). */
+  const sectionDe = (x) => x.upd ? "faire" : x.nuit ? "nuit" : x.et || x.avert.length ? "savoir" : "ok";
+  const rangs = [
+    ...fusion.map(x => ({ x, n: x.n, cont: x.n, ts: x.ts, etat: sectionDe(x) })),
+    ...apps.map(a => { const v = parNom.get(a.conteneur);
+      return { app: a, n: a.nom, cont: a.conteneur || "", d: (v && v.d) || "", ts: v ? v.ts || 0 : -1,
+               etat: ["faire", "nuit", "savoir"].includes(a.etat) ? a.etat : "ok" }; }),
+  ];
+  let k = 0;
+  const liste = (l) => `<ul class="hist">${l.map(r => r.app ? ligneCode(r, k++) : ligne(r.x, k++)).join("")}</ul>`;
+  const de = (e) => rangs.filter(r => r.etat === e);
+  // Dans « À faire » : les conteneurs bloqués d'abord, puis le code, puis le reste.
+  const faire = [...de("faire").filter(r => r.x && r.x.bloc), ...de("faire").filter(r => r.app),
+                 ...de("faire").filter(r => r.x && !r.x.bloc)];
+  const part = (t, l) => l.length ? `<div class="psec">${t} · ${l.length}</div>${liste(l)}` : "";
+  const ok = de("ok").sort((a, b) => b.ts - a.ts);
+  const replies = [...PILES, AUTRES].map(p => {
+    const l = ok.filter(r => pileDe(r.cont) === p);
+    return l.length ? `<details class="grp" data-pile="${esc(p.n)}"${MAJ_OUVERTS.has(p.n) ? " open" : ""}><summary class="grp-h"><span class="chev" aria-hidden="true"></span><b>${
+      esc(p.n)}</b><small>${l.length}</small><em>à jour</em></summary>${liste(l)}</details>` : "";
+  }).join("");
+  const nF = faire.length, nN = de("nuit").length, nS = de("savoir").length;
+  const resume = [nF ? `${nF} à faire` : "rien à faire", nN && `${nN} cette nuit`, nS && `${nS} à savoir`].filter(Boolean).join(" · ");
+  const caser = rangs.some(r => r.app ? (r.app.attente || []).length : r.x.upd || r.x.nuit);
+
+  dlg().innerHTML = `<form method="dialog"><h3>Mises à jour</h3>
+    <p class="sub">${fusion.length} conteneurs${apps.length ? ` et ${pl(apps.length, "application")}` : ""} · ${resume}</p>
+    <p class="sub2">Ce qui attend ton geste, puis ce qui partira seul, puis le reste, replié par groupe${
+      maj && maj.derniere_passe ? ` · dernière passe le ${esc(quand(maj.derniere_passe.fin))}` : ""}${
+      code && code.releve_le ? ` · code relevé ${esc(jourDe(code.releve_le))}` : ""}${
+      code && code.occupe ? " · déploiement du code en cours" : ""}${
+      code && code.github ? " · GitHub injoignable au relevé, CI non vérifiée" : ""}</p>
     <div class="scroll">
-      ${fusion.length
-        ? `<ul class="hist">${fusion.map(ligne).join("")}</ul>`
+      ${rangs.length
+        ? part("À faire", faire) + part("Cette nuit", de("nuit")) + part("À savoir", de("savoir"))
+          + (ok.length ? `<div class="psec">À jour · ${ok.length}</div>${replies}` : "")
         : `<div class="majv">Aucun conteneur relevé</div>`}
     </div>
     <p class="etat" id="mst">${esc(note || "")}</p>
     <div class="row centre"><button type="button" id="mrel" class="rel">Vérifier maintenant${
       maj && maj.dernier_releve && maj.dernier_releve.fin
         ? `<small>relevé ${esc(jourDe(maj.dernier_releve.fin))}</small>` : ""}</button>${
-      nAtt || nNuit ? '<button type="button" id="mgo" class="go" disabled>Aucune mise à jour sélectionnée</button>' : ""}</div></form>`;
+      caser ? '<button type="button" id="mgo" class="go" disabled>Aucune mise à jour sélectionnée</button>' : ""}</div></form>`;
 
   const d = dlg(), st = d.querySelector("#mst"), go = d.querySelector("#mgo"), rel = d.querySelector("#mrel");
+  d.querySelectorAll("details.grp[data-pile]").forEach(g => g.addEventListener("toggle", () =>
+    g.open ? MAJ_OUVERTS.add(g.dataset.pile) : MAJ_OUVERTS.delete(g.dataset.pile)));
   const boxes = [...d.querySelectorAll('input[type="checkbox"]')];
   const modes = [...d.querySelectorAll("button.mode")];
   const sync = () => { const n = boxes.filter(b => b.checked).length;
@@ -2363,14 +2467,15 @@ function paintUpd(maj, note, vers) {
         clearInterval(majTimer);
         const fin = (s.ok === false ? "⚠️ " : "✅ ") + s.msg;
         st.textContent = fin;
-        setTimeout(async () => { paintUpd(await getMaj(), fin, await getVersions()); refresh(); }, 1500);
+        setTimeout(async () => { paintUpd(await getMaj(), fin, await getVersions(), await getCode()); refresh(); }, 1500);
       }
     }, 2000);
     return true;
   };
 
-  modes.forEach(b => b.addEventListener("click", () =>
-    demander({ action: "mode", nom: b.dataset.n, mode: b.dataset.m })));
+  modes.forEach(b => b.addEventListener("click", () => demander(b.dataset.code
+    ? { action: "code-mode", app: b.dataset.code, mode: b.dataset.m }
+    : { action: "mode", nom: b.dataset.n, mode: b.dataset.m })));
 
   /* VERIFIER MAINTENANT (13/12/2026, demande) : un releve des versions hors de
      ses cinq passages du jour. Il n installe rien ; compose-auto-update refuse
@@ -2387,7 +2492,7 @@ function paintUpd(maj, note, vers) {
         const m = await getMaj(), n = (m.dernier_releve && m.dernier_releve.disponibles) || 0;
         m.dernier_releve = { ...(m.dernier_releve || {}), fin: isoLocal(Date.now()) };
         paintUpd(m, "✅ relevé terminé : " + (n ? `${n} version${n > 1 ? "s" : ""} disponible${n > 1 ? "s" : ""}`
-          : "rien de nouveau"), await getVersions());
+          : "rien de nouveau"), await getVersions(), await getCode());
       }, 2600);
       return;
     }
@@ -2398,16 +2503,19 @@ function paintUpd(maj, note, vers) {
 
   if (!go) return;
   go.addEventListener("click", async () => {
-    const items = boxes.filter(b => b.checked).map(b => b.value);
-    if (!items.length) return;
+    // Conteneurs et code peuvent partir ensemble : `maj-watch.sh` fait les deux.
+    const items = boxes.filter(b => b.checked && !b.dataset.code).map(b => b.value);
+    const apps = boxes.filter(b => b.checked && b.dataset.code).map(b => b.value);
+    if (!items.length && !apps.length) return;
     go.className = "go busy"; go.textContent = "Mise à jour en cours";
-    if (!await demander({ action: "appliquer", items })) {
+    if (!await demander(items.length ? { action: "appliquer", items, ...(apps.length ? { apps } : {}) }
+                                     : { action: "code-deployer", apps })) {
       go.className = "go"; go.textContent = "Réessayer"; go.disabled = false;
     }
   });
 }
 
-async function popUpdates() { paintUpd(await getMaj(), "", await getVersions()); dlg().showModal(); }
+async function popUpdates() { paintUpd(await getMaj(), "", await getVersions(), await getCode()); dlg().showModal(); }
 
 /* Liste complete des conteneurs, triee par memoire decroissante. */
 /* Les piles se deduisent du prefixe du nom : aucune liste a maintenir,
@@ -5035,14 +5143,20 @@ const deux = (n) => String(n).padStart(2, "0");
 const isoLocal = (ms) => { const d = new Date(ms), z = -d.getTimezoneOffset();
   return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}T${deux(d.getHours())}:${deux(d.getMinutes())}:${deux(d.getSeconds())}`
     + (z >= 0 ? "+" : "-") + deux(Math.trunc(Math.abs(z) / 60)) + ":" + deux(Math.abs(z) % 60); };
+const decaleDates = (o, ecart) => { for (const k in o) { const v = o[k];
+  if (typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) && !isNaN(Date.parse(v))) o[k] = isoLocal(Date.parse(v) + ecart);
+  else if (v && typeof v === "object") decaleDates(v, ecart); } };
 function majDemo(m) {
   if (!DEMO || !m || !m.derniere_passe || !m.derniere_passe.fin) return m;
-  const ecart = passeDemo() - Date.parse(m.derniere_passe.fin);
-  const decale = (o) => { for (const k in o) { const v = o[k];
-    if (typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) && !isNaN(Date.parse(v))) o[k] = isoLocal(Date.parse(v) + ecart);
-    else if (v && typeof v === "object") decale(v); } };
-  decale(m);
+  decaleDates(m, passeDemo() - Date.parse(m.derniere_passe.fin));
   return m;
+}
+/* Le code de la démonstration a été relevé il y a douze minutes, comme le
+   ferait le relevé de la demi-heure. */
+function codeDemo(c) {
+  if (!DEMO || !c || !c.releve_le) return c;
+  decaleDates(c, Date.now() - 12 * 60000 - Date.parse(c.releve_le));
+  return c;
 }
 function versionsDemo(v) {
   if (!DEMO || !v || !Array.isArray(v.items) || !v.items.length) return v;

@@ -12,7 +12,7 @@
 # compte Alex, à qui appartient le dépôt : root n'exécute jamais le code du dépôt.
 #
 # Sortie : celle de maj-dependances.py (0 succès, 1 échec, 2 refus, 3 occupé).
-# Journal : journalctl -t maj-dependances
+# Journal : sudo journalctl -t maj-dependances
 set -uo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 WWW=/volume1/docker/homelab/www

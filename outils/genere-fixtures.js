@@ -364,14 +364,23 @@ const base = JSON.parse(fs.readFileSync(path.join(SRC, "base.json"), "utf8"));
 const maj = JSON.parse(fs.readFileSync(path.join(SRC, "maj.json"), "utf8"));
 copie("maj.json", "maj.json");
 const suivis = Object.entries(maj.conteneurs);
-const attend = (s) => s.disponible != null || s.blocage != null;
+// Les deux regles de collect.sh : a faire a la main, ou installee seule a 7 h.
+const manuel = (s) => s.blocage != null || (s.disponible != null && s.mode !== "auto");
+const seule = (s) => s.disponible != null && s.mode === "auto" && s.blocage == null;
+/* Le code du portfolio (15/12/2026) : `code.json`, que la fenetre lit en
+   direct. La tuile en reprend chaque application, avec sa section, comme
+   collect.sh. */
+const code = JSON.parse(fs.readFileSync(path.join(SRC, "code.json"), "utf8"));
+copie("code.json", "code.json");
+const apps = code.apps.map((a) => ({ n: a.nom, upd: a.etat === "faire", nuit: a.etat === "nuit", code: true }));
 const fin = maj.derniere_passe.fin;
 base.updates = {
-  total: suivis.filter(([, s]) => attend(s)).length,
+  total: suivis.filter(([, s]) => manuel(s)).length + apps.filter((a) => a.upd).length,
+  nuit: suivis.filter(([, s]) => seule(s)).length + apps.filter((a) => a.nuit).length,
   verifies: suivis.length,
   maj: `${fin.slice(8, 10)}/${fin.slice(5, 7)} ${fin.slice(11, 16)}`,
   age: base.updates.age,
-  items: suivis.map(([n, s]) => ({ n, upd: attend(s) }))
+  items: [...suivis.map(([n, s]) => ({ n, upd: manuel(s), nuit: seule(s) })), ...apps]
 };
 /* ⚠️ ON REMPLACE LE SEUL BLOC `updates`, DANS LE TEXTE. base.json est mis en
    forme a la main, valeurs groupees par ligne : le reecrire avec JSON.stringify

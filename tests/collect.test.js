@@ -181,6 +181,29 @@ test("www/data.json : les cles qu ecrit collect.sh, ni plus ni moins", { skip: S
   assert.deepEqual(cles(dm.backup), cles(prod.backup), "backup : le compte rendu vient de systeme.json");
 });
 
+/* Le code du portfolio (15/12/2026) : chaque application de `code.json` entre
+   dans la tuile avec la section que lui donne maj-dependances.py. « faire »
+   compte dans le total, « nuit » avec les conteneurs automatiques, le reste
+   n est qu une ligne de plus. Le releve de la demonstration a les trois cas. */
+test("collect.sh : le code du portfolio entre dans la tuile, avec sa section", { skip: SAUF }, (t) => {
+  const b = bancCollecte(t);
+  b.ecrit("www/code.json", fs.readFileSync(path.join(RACINE, "fixtures", "code.json"), "utf8"));
+  b.lance("collect.sh");
+  const u = b.json("www/data.json").updates;
+  assert.deepEqual(u.items.filter((x) => x.code).map((x) => [x.n, x.upd, x.nuit]),
+    [["portfolio · site", true, false], ["portfolio · API", false, true], ["portfolio · CRM", false, false]]);
+  assert.equal(u.total, 1, "seul le site attend un geste");
+  assert.equal(u.nuit, 1, "l API partira seule");
+});
+
+test("collect.sh : code.json illisible, la tuile ne parle que des conteneurs", { skip: SAUF }, (t) => {
+  const b = bancCollecte(t);
+  b.ecrit("www/code.json", "<html>404</html>");
+  b.lance("collect.sh");
+  assert.deepEqual(ecartsDeForme(b.json("www/data.json"), demo("data.json")), []);
+  assert.equal(b.json("www/data.json").updates.items, undefined);
+});
+
 test("ecartsDeForme : une cle inconnue ou un type change est vu", () => {
   assert.deepEqual(ecartsDeForme({ a: 1, b: { c: "x" } }, { a: "@-3h", b: { c: "y" } }), []);
   assert.deepEqual(ecartsDeForme({ a: 1, z: 2 }, { a: 1 }), [".z : absent de la demonstration"]);

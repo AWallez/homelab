@@ -43,7 +43,7 @@ const DOSSIERS = ["icons", "bento", "polices"];
 
 /* Noms interdits, verifies malgre la liste blanche : deux garde-fous valent
    mieux qu un quand l erreur consiste a ecraser des mesures irremplacables. */
-const INTERDITS = /^(data|live|history|history-min|containers|containers-hist|smart|updates|ratios|versions|maj|systeme)\.json$|^fixtures\/|^(site|services)\.js$/;
+const INTERDITS = /^(data|live|history|history-min|containers|containers-hist|smart|updates|ratios|versions|maj|systeme|code)\.json$|^fixtures\/|^(site|services)\.js$/;
 
 /* ⚠️ LE CHEMIN DE `ssh` EST EXPLICITE SOUS WINDOWS. Git Bash embarque son
    propre `ssh`, qui ne sait PAS parler a l agent de Windows : la cle vit dans
@@ -168,7 +168,7 @@ SAUVE=/tmp/deploiement-sauvegarde-$(date +%Y%m%d-%H%M%S)
 if find "$DEPOT" -name 'scenarios.json' -o -name 'data.json' -o -name 'history*.json' \\
         -o -name 'live.json' -o -name 'containers*.json' -o -name 'smart.json' \\
         -o -name 'updates.json' -o -name 'ratios.json' -o -name 'maj.json' \\
-        -o -name 'versions.json' -o -name 'systeme.json' \\
+        -o -name 'versions.json' -o -name 'systeme.json' -o -name 'code.json' \\
         -o -name 'site.js' -o -name 'services.js' | grep -q .; then
   echo "ARRET : le depot contient une fixture ou la configuration. Rien n a ete installe." >&2
   exit 1

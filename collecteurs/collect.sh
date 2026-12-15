@@ -256,6 +256,19 @@ if [ "${LENT_VU:-0}" != "$LENT_V" ] || [ $((NOWS - LENT_T)) -ge 290 ]; then
     items: [.conteneurs | to_entries[] | {n: .key, upd: (.value | manuel), nuit: (.value | nuit)}]
   }' "$UPDF" 2>/dev/null) || UPD='{}'
   [ -n "$UPD" ] || UPD='{}'
+  # Le code du portfolio (15/12/2026) : `code.json`, publié par maj-code.sh.
+  # Chaque application y porte sa section, décidée par maj-dependances.py ; la
+  # carte la reprend telle quelle pour dire la même chose que la fenêtre.
+  # « faire » compte dans le total, « nuit » avec les conteneurs automatiques.
+  # Absent ou illisible, la carte ne parle que des conteneurs.
+  UPDC=$(jq -c '[.apps[]? | {n: .nom, upd: (.etat == "faire"), nuit: (.etat == "nuit"), code: true}]' \
+    "$ICI/www/code.json" 2>/dev/null) || UPDC='[]'
+  if [ -n "$UPDC" ] && [ "$UPDC" != "[]" ]; then
+    UPD=$(jq -c --argjson c "$UPDC" '. + {
+      total: ((.total // 0) + ([$c[] | select(.upd)] | length)),
+      nuit: ((.nuit // 0) + ([$c[] | select(.nuit)] | length)),
+      items: ((.items // []) + $c)}' <<< "$UPD" 2>/dev/null || echo "$UPD")
+  fi
   UPDP=$(jq -r '.derniere_passe.fin // empty' "$UPDF" 2>/dev/null)
   UPDR=$(jq -r '.dernier_releve.fin // empty' "$UPDF" 2>/dev/null)
   UPDT=$(date -d "${UPDP:-}" +%s 2>/dev/null) || UPDT=0
