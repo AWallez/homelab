@@ -91,9 +91,6 @@ jobs:
     needs: verification
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
@@ -118,5 +115,19 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: www
+
+  # ⚠️ LA MISE EN LIGNE DANS UNE TACHE A PART (15/12/2026). Dans la meme tache
+  # que l envoi, deploy-pages lisait la liste des artefacts 0,35 s apres, avant
+  # que GitHub ne l y inscrive : « No artifacts named github-pages », deux fois
+  # le 15/12. Une tache a part demarre plusieurs secondes plus tard. Si elle
+  # echoue quand meme, relancer cette seule tache suffit : l artefact n est
+  # envoye qu une fois, alors que relancer l envoi en ferait deux.
+  mise-en-ligne:
+    needs: publication
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
       - id: pages
         uses: actions/deploy-pages@v5
