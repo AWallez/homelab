@@ -909,6 +909,8 @@ dialog.dlg::after {
   color: #ffd08a; background: rgba(255,179,64,.11); border: 1px solid rgba(255,179,64,.30);
 }
 .hist .motif.urgent { color: #ffb3ad; background: rgba(255,69,58,.14); border-color: rgba(255,69,58,.45) }
+/* Une information, pas un obstacle : les teintes des badges bleus (`.hist .rq.ri`) */
+.hist .motif.info { color: #a9cbf5; background: rgba(77,151,238,.12); border-color: rgba(77,151,238,.32) }
 .hist .motif b { display: block; margin-bottom: 2px }
 .hist .motif details { margin-top: 4px; opacity: .85 }
 .hist .motif summary { cursor: pointer }

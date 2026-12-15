@@ -241,6 +241,12 @@
       "version": "1bea307dfb3e",
       "empreinte": "sha256:437a7064dccf",
       "disponible": null,
+      "etiquette_plus_recente": {
+        "image": "postgres",
+        "actuelle": "17-alpine",
+        "etiquette": "19-alpine",
+        "vue_le": "2026-03-12T10:25:00+01:00"
+      },
       "blocage": null,
       "notifie": [],
       "historique": []

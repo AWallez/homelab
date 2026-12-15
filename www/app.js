@@ -2242,7 +2242,8 @@ function paintUpd(maj, note, vers) {
              nv: (dispo && dispo.version) || "", meme,
              mode: s.mode || "", bloc: s.blocage || null, neuf: !!s.decouvert,
              hors: ignores[n] || null,
-             avert: (s.avertissements || []).map(a => a.message) };
+             avert: (s.avertissements || []).map(a => a.message),
+             et: s.etiquette_plus_recente || null };
   };
   const vus = new Set();
   const fusion = vit.map(v => { vus.add(v.n); return rangee(v.n, v, suivis[v.n]); });
@@ -2250,12 +2251,15 @@ function paintUpd(maj, note, vers) {
   // sans ce rattrapage il disparaîtrait au moment où l'on en a le plus besoin.
   for (const [n, s] of Object.entries(suivis)) if (!vus.has(n)) fusion.push(rangee(n, null, s));
 
-  // Les bloqués d'abord, puis les autres actionnables, puis ceux de 7 h, puis l'inventaire.
-  fusion.sort((a, b) => (!!b.bloc - !!a.bloc) || (b.upd - a.upd) || (b.nuit - a.nuit) || (b.ts - a.ts));
+  // Les bloqués d'abord, puis les autres actionnables, puis ceux de 7 h, puis les
+  // étiquettes dépassées, puis l'inventaire.
+  fusion.sort((a, b) => (!!b.bloc - !!a.bloc) || (b.upd - a.upd) || (b.nuit - a.nuit)
+                        || (!!b.et - !!a.et) || (b.ts - a.ts));
   const nAtt = fusion.filter(x => x.upd).length;
   const nNuit = fusion.filter(x => x.nuit).length;
   const nBloc = fusion.filter(x => x.bloc).length;
   const nAuto = fusion.filter(x => x.mode === "auto").length;
+  const nEt = fusion.filter(x => x.et).length;
 
   const motif = (x) => {
     if (!x.bloc && !x.avert.length) return "";
@@ -2265,6 +2269,16 @@ function paintUpd(maj, note, vers) {
           b.erreur ? `<details><summary>Erreur exacte</summary><code>${esc(b.erreur)}</code></details>` : ""}`
       : ""}${x.avert.map(a => `<div>⚠️ ${esc(a)}</div>`).join("")}</div>`;
   };
+
+  /* ⚠️ ÉTIQUETTE ÉPINGLÉE DÉPASSÉE (15/12/2026) : `postgres:17-alpine` ne deviendra
+     jamais 19 tout seul, compose-auto-update ne suit que l'étiquette écrite dans le
+     fichier compose. Pas de case à cocher : « appliquer » retéléchargerait la même
+     étiquette. Texte visible sans survol, pour le téléphone ; bleu comme les
+     autres informations (`.rq.ri`), l'orange restant aux blocages. */
+  const etiquette = (x) => x.et
+    ? `<div class="motif info"><b>Étiquette plus récente : ${esc(x.et.image ? x.et.image + ":" : "")}${
+        esc(x.et.etiquette)}</b>En service : ${esc(x.et.actuelle)}. L’outil ne la change jamais seul : lis les notes de version, puis change l’étiquette dans le fichier compose.</div>`
+    : "";
 
   // `act` : une case à cocher, pour appliquer tout de suite (à la main ou avant 7 h)
   const ligne = (x, k, _, act = x.upd || x.nuit) => `<li class="${act ? "att" : ""}">
@@ -2290,12 +2304,13 @@ function paintUpd(maj, note, vers) {
         : x.hors
           ? `<span class="mode hors" title="${esc(x.hors.raison)}">${esc(x.hors.etiquette)}</span>`
           : `<span class="mode vide"></span>`}
-      ${motif(x)}</li>`;
+      ${motif(x)}${etiquette(x)}</li>`;
 
   dlg().innerHTML = `<form method="dialog"><h3>Conteneurs et mises à jour</h3>
     <p class="sub">${fusion.length} conteneurs · ${nAuto} en automatique · ${nAtt
       ? `${nAtt} à faire à la main${nBloc ? `, dont ${nBloc} bloqué${nBloc > 1 ? "s" : ""}` : ""}`
-      : "rien à faire à la main"}${nNuit ? ` · ${nNuit} installée${nNuit > 1 ? "s" : ""} seule${nNuit > 1 ? "s" : ""} à 7 h` : ""}</p>
+      : "rien à faire à la main"}${nNuit ? ` · ${nNuit} installée${nNuit > 1 ? "s" : ""} seule${nNuit > 1 ? "s" : ""} à 7 h` : ""}${
+      nEt ? ` · ${nEt} étiquette${nEt > 1 ? "s" : ""} plus récente${nEt > 1 ? "s" : ""}` : ""}</p>
     <p class="sub2">Les actions en tête, puis du plus récemment mis à jour au plus ancien${
       maj && maj.derniere_passe ? ` · dernière passe le ${esc(quand(maj.derniere_passe.fin))}` : ""}</p>
     <div class="scroll">
