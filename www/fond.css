@@ -908,6 +908,12 @@ dialog.dlg::after {
   font-size: .68rem; line-height: 1.4; white-space: normal;
   color: #ffd08a; background: rgba(255,179,64,.11); border: 1px solid rgba(255,179,64,.30);
 }
+/* ⚠️ Le `z-index` ci-dessus pose l'encadré au-dessus de la surcouche du label, pour
+   que « Erreur exacte » s'ouvre au clic. Mais l'encadré captait alors aussi le clic
+   qui doit cocher la ligne (15/12/2026). Même remède que `.vs` : transparent aux
+   clics, sauf ce qui s'y ouvre. */
+.hist li.att .motif { pointer-events: none }
+.hist li.att .motif :is(details, a, button) { pointer-events: auto }
 .hist .motif.urgent { color: #ffb3ad; background: rgba(255,69,58,.14); border-color: rgba(255,69,58,.45) }
 /* Une information, pas un obstacle : les teintes des badges bleus (`.hist .rq.ri`) */
 .hist .motif.info { color: #a9cbf5; background: rgba(77,151,238,.12); border-color: rgba(77,151,238,.32) }
