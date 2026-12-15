@@ -32,6 +32,10 @@
 # Veilleurs des demandes deposees par la page (mises a jour, PC).
 * * * * * /volume1/docker/homelab/maj-watch.sh >/dev/null 2>&1
 * * * * * /bin/bash /volume1/docker/homelab/pc-watch.sh
+# Code du portfolio (paquets npm) : deploiement du matin a 7 h 30, apres la
+# passe de compose-auto-update (vers 7 h 10), et releve deux fois par heure.
+30 7 * * * /volume1/docker/homelab/maj-code.sh matin >/dev/null 2>&1
+5,35 * * * * /volume1/docker/homelab/maj-code.sh >/dev/null 2>&1
 # SMART une fois par jour, inventaire des versions, base de localisation le 3 du mois.
 20 6 * * * /volume1/docker/homelab/smart.sh >/dev/null 2>&1
 7 8 * * * /volume1/docker/tools/versions.sh >/dev/null 2>&1
@@ -48,3 +52,5 @@
 30 4 * * * /usr/bin/python3 /volume1/docker/homelab/favicons.py >> /volume1/docker/homelab/favicons.log 2>&1
 # Rotation des journaux, le dimanche a 5 h (voir rotation-journal.sh).
 0 5 * * 0 /volume1/docker/homelab/rotation-journal.sh
+# Portfolio : previent quand un commit ecrit a la main n est pas en ligne.
+*/15 * * * * /volume1/docker/portfolio/infra/check-drift.sh 2>&1 | systemd-cat -t check-drift

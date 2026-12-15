@@ -1,6 +1,8 @@
 #!/bin/bash
 # Exécute ce que la page demande : mettre à jour des conteneurs, changer leur
-# mode, ou relever les versions disponibles.
+# mode, ou relever les versions disponibles. Depuis le 15/12/2026, aussi le
+# code du portfolio : le déployer, ou changer son mode, application par
+# application (voir maj-code.sh).
 #
 # La page dépose `data/trigger.json` (seul fichier inscriptible, en PUT) ; ce
 # script, lancé chaque minute par le cron root, le lit toutes les 5 s et passe
@@ -15,6 +17,7 @@ D=/volume1/docker/homelab/www/data
 TRIG=$D/trigger.json; ST=$D/maj-status.json; LOCK=/var/lock/maj-watch.lock
 OUTIL=/volume1/docker/tools/compose-auto-update
 MAJ=/volume1/docker/homelab/www/maj.json   # export de compose-auto-update, relu après un relevé
+CODE=/volume1/docker/homelab/maj-code.sh   # le code du portfolio
 
 cau() { (cd "$OUTIL" && python3 -m compose_auto_update --config "$OUTIL/config.toml" "$@"); }
 
@@ -34,6 +37,10 @@ st() {
 }
 
 nom_valide() { [[ "$1" =~ ^[a-z0-9][a-z0-9_.-]{0,62}$ ]]; }
+
+# Les noms que voit Alexis. Un nom inconnu passe tel quel : c'est
+# maj-dependances.py qui le refuse.
+appli() { case "$1" in web) echo "le site" ;; api) echo "l'API" ;; admin) echo "le CRM" ;; *) echo "$1" ;; esac; }
 
 # Le journal de chaque action rejoint celui de la passe de nuit :
 #   journalctl -t compose-auto-update
@@ -82,7 +89,9 @@ run() {
       rm -f "$TRIG"
       st running "relevé des versions en cours"
       cau releve 2>&1 | journaliser
-      case "${PIPESTATUS[0]}" in
+      R=${PIPESTATUS[0]}
+      "$CODE"    # le code du portfolio aussi ; son échec est dans son journal
+      case "$R" in
         0) N=$(jq -r '.dernier_releve.disponibles // ""' "$MAJ" 2>/dev/null)
            [[ "$N" =~ ^[0-9]+$ ]] || N=""
            case "$N" in
@@ -93,6 +102,35 @@ run() {
            esac ;;
         3) st "done" "une passe est en cours, réessaie dans quelques minutes" false ;;
         *) st "done" "relevé en échec (journalctl -t compose-auto-update)" false ;;
+      esac ;;
+
+    # Le code du portfolio (15/12/2026). Une seule demande à la fois : un
+    # déploiement prend plusieurs minutes, la page suit `maj-status.json`.
+    code-deployer)
+      SEL=$(jq -r '.apps[]?' "$TRIG" 2>/dev/null | tr -d '\r'); rm -f "$TRIG"
+      LISTE=""; NOMS=""
+      for a in $SEL; do nom_valide "$a" && { LISTE="$LISTE $a"; NOMS="${NOMS:+$NOMS, }$(appli "$a")"; }; done
+      [ -z "$LISTE" ] && { st "done" "aucune application reconnue" false; return 0; }
+      st running "déploiement en cours : $NOMS (quelques minutes)"
+      # shellcheck disable=SC2086  # une application par mot
+      "$CODE" deployer $LISTE
+      case $? in
+        0) st "done" "en ligne : $NOMS" ;;
+        3) st "done" "un déploiement est déjà en cours, réessaie dans quelques minutes" false ;;
+        *) st "done" "déploiement en échec (journalctl -t maj-dependances)" false ;;
+      esac ;;
+
+    code-mode)
+      APP=$(jq -r '.app // ""' "$TRIG" 2>/dev/null); MODE=$(jq -r '.mode // ""' "$TRIG" 2>/dev/null)
+      rm -f "$TRIG"
+      case "$MODE" in auto|manuel) ;; *) st "done" "mode refusé : « $MODE »" false; return 0 ;; esac
+      nom_valide "$APP" || { st "done" "application refusée" false; return 0; }
+      st running "$(appli "$APP") passe en $MODE"
+      "$CODE" mode "$APP" "$MODE"
+      case $? in
+        0) st "done" "$(appli "$APP") passe en $MODE" ;;
+        3) st "done" "un déploiement est en cours, réessaie dans quelques minutes" false ;;
+        *) st "done" "changement refusé (journalctl -t maj-dependances)" false ;;
       esac ;;
 
     *) rm -f "$TRIG"; st "done" "action inconnue" false ;;
