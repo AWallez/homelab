@@ -441,6 +441,7 @@ a.chip:hover{border-color:rgba(255,255,255,.34)}
 .past span{font-size:.68rem;padding:3px 9px;border-radius:99px;color:var(--mut);}
 .past span.ok{color:#8ce8a4;background:rgba(52,199,89,.11);border-color:rgba(52,199,89,.30)}
 .past span.wn{color:#ffd08a;background:rgba(255,179,64,.11);border-color:rgba(255,179,64,.30)}
+.past span.cr{color:#ff8f88;background:rgba(255,69,58,.12);border-color:rgba(255,69,58,.34)}
 .past:has(span:nth-child(3)){gap:4px}
 .past:has(span:nth-child(3)) span{padding:3px 7px;font-size:.63rem;white-space:nowrap}
 

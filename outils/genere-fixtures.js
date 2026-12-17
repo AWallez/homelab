@@ -367,12 +367,17 @@ const suivis = Object.entries(maj.conteneurs);
 // Les deux regles de collect.sh : a faire a la main, ou installee seule a 7 h.
 const manuel = (s) => s.blocage != null || (s.disponible != null && s.mode !== "auto");
 const seule = (s) => s.disponible != null && s.mode === "auto" && s.blocage == null;
+// « À savoir » et la raison d'un blocage (17/12/2026), comme collect.sh.
+const savoir = (s) => !manuel(s) && !seule(s)
+  && (s.etiquette_plus_recente != null || (s.avertissements || []).length > 0);
+const bloc = (s) => s.blocage != null ? s.blocage.raison || "?" : null;
 /* Le code du portfolio (15/12/2026) : `code.json`, que la fenetre lit en
    direct. La tuile en reprend chaque application, avec sa section, comme
    collect.sh. */
 const code = JSON.parse(fs.readFileSync(path.join(SRC, "code.json"), "utf8"));
 copie("code.json", "code.json");
-const apps = code.apps.map((a) => ({ n: a.nom, upd: a.etat === "faire", nuit: a.etat === "nuit", code: true }));
+const apps = code.apps.map((a) => ({ n: a.nom, upd: a.etat === "faire", nuit: a.etat === "nuit",
+                                    savoir: a.etat === "savoir", code: true }));
 const fin = maj.derniere_passe.fin;
 base.updates = {
   total: suivis.filter(([, s]) => manuel(s)).length + apps.filter((a) => a.upd).length,
@@ -380,7 +385,9 @@ base.updates = {
   verifies: suivis.length,
   maj: `${fin.slice(8, 10)}/${fin.slice(5, 7)} ${fin.slice(11, 16)}`,
   age: base.updates.age,
-  items: [...suivis.map(([n, s]) => ({ n, upd: manuel(s), nuit: seule(s) })), ...apps]
+  // Minutes depuis le relevé du code : un relevé frais, il tourne deux fois par heure.
+  age_code: 12,
+  items: [...suivis.map(([n, s]) => ({ n, upd: manuel(s), nuit: seule(s), savoir: savoir(s), bloc: bloc(s) })), ...apps]
 };
 /* ⚠️ ON REMPLACE LE SEUL BLOC `updates`, DANS LE TEXTE. base.json est mis en
    forme a la main, valeurs groupees par ligne : le reecrire avec JSON.stringify

@@ -770,6 +770,10 @@ GROUPS.push(
   ]},
 );
 
+/* Les blocages où le service est peut-être arrêté (`URGENT` de la fenêtre des
+   mises à jour, app.js), et le mot qu'en dit la carte. */
+const URGENCE_MAJ = { retour_arriere: "retour échoué", interrompue: "interrompue" };
+
 GROUPS.push(
   { n: "Supervision", i: "chart", s: [
     /* LE NOMBRE ETAIT DEJA DANS LA BARRE DU HAUT, collee en permanence, la ou la
@@ -778,9 +782,10 @@ GROUPS.push(
        selection et qu une porte doit appeler — mais la place libre porte enfin ce
        que la barre ne dira jamais, QUELS conteneurs attendent.
 
-       ⚠️ Les bases de donnees sont marquees (`/postgres|db$|broker/`) : une mise
-       a jour de moteur peut demander une migration, distinction qui n avait aucune
-       raison d attendre le clic.
+       Plus de marque « base » (17/12/2026) : une montée majeure arrive dans
+       « À savoir » (étiquette épinglée), jamais dans « À faire ». Une base qui
+       attend un geste a donc une mineure, protégée comme les autres. La fenêtre
+       garde son badge, à titre d'information.
 
        ⚠️ SECONDE CONDITION D ALERTE : la vetuste du controle. Avec un `warn`
        portant seulement sur `total > 0`, la mort de l outil de mise a jour figeait
@@ -796,12 +801,21 @@ GROUPS.push(
        collecteur n a pas ete mis a jour : les deux comparaisons sont alors
        fausses et la carte se comporte comme avant. */
     /* Tailles mesurees le 16/10/2026 (pire etat : 22 en attente, 4 noms longs,
-       controle vieux) : 246 px au plus etroit, contenu fixe de 179 a 204 px. */
-    { n: "Mises à jour", taille: "moyenne", niveau: "normale", ajuste: { min: 250, l: 5, max: 6, h: [4, 4, 4], formes: { 3: [320, 360], 4: [200, 738], 5: [180, 300], 6: [140, 180], 7: [140, 160] } },
-      d: "À appliquer à la main", pop: "updates", ic: "maj", w: 2,
+       controle vieux) : 246 px au plus etroit, contenu fixe de 179 a 204 px.
+       Formes 4 a 7 remesurees le 17/12/2026, le code et « À savoir » ayant
+       ajoute des pastilles. Pire etat : « Tout en panne », ou 22 en attente
+       dont un retour échoué sur portfolio-postgres (pastille de 197 px). Il
+       tient des 277 px a 5 demi-rangees, des 197 px a 6 et 7. */
+    { n: "Mises à jour", taille: "moyenne", niveau: "normale", ajuste: { min: 250, l: 5, max: 6, h: [4, 4, 4], formes: { 3: [320, 360], 4: [204, 738], 5: [278, 340], 6: [198, 276], 7: [198, 230] } },
+      d: "Conteneurs et code du portfolio", pop: "updates", ic: "maj", w: 2,
       r: d => {
         const u = d.updates || {};
-        const att = (u.items || []).filter(x => x.upd);
+        const items = u.items || [];
+        /* Même ordre que la fenêtre (17/12/2026) : les bloqués, les urgents en
+           tête, puis le code, puis le reste. Les applications venaient en
+           dernier et disparaissaient derrière « + N ». */
+        const rang = (x) => URGENCE_MAJ[x.bloc] ? 0 : x.bloc ? 1 : x.code ? 2 : 3;
+        const att = items.filter(x => x.upd).sort((a, b) => rang(a) - rang(b));
         /* ⚠️ RELEVE DE LA JOURNEE (26/10/2026) : une version d un conteneur
            AUTOMATIQUE se voit des sa sortie, mais la passe du matin
            l installera seule. Elle n est pas « a faire » : comptee a part
@@ -809,7 +823,11 @@ GROUPS.push(
         const nuit = u.nuit || 0;
         const perdu = u.age < 0;
         const vieux = perdu || u.age > 36;
-        const base = (n) => /postgres|db$|broker/.test(n);
+        /* Le relevé du code tourne deux fois par heure : au-delà de 2 h, il
+           s'est arrêté, et ses lignes resteraient « à jour » sans fin. */
+        const codeVieux = u.age_code > 120;
+        // « À savoir » : ni compté, ni en alerte, mais visible sans ouvrir.
+        const nS = items.filter(x => x.savoir).length;
         /* Rien de verifie (outil introuvable, etat illisible, premier passage) :
            le dire, au lieu de « Tout est a jour — 0 conteneurs verifies ». */
         const sans = !(u.total > 0) && !u.verifies;
@@ -820,35 +838,48 @@ GROUPS.push(
           : vieux ? ["contrôle vieux de " + duree(u.age * 60), "wn"]
           : quand ? ["contrôle du " + quand]
           : sans ? null : ["contrôle en attente"];
-        const pl = att.slice(0, 4).map(x => [x.n + (base(x.n) ? " · base" : ""),
-                                             base(x.n) ? "wn" : ""])
+        const nom = (x) => URGENCE_MAJ[x.bloc] ? [x.n + " · " + URGENCE_MAJ[x.bloc], "cr"]
+          : x.bloc ? [x.n + " · bloqué", "wn"] : [x.n];
+        const pl = att.slice(0, 4).map(nom)
           .concat(att.length > 4 ? [["+ " + (att.length - 4)]] : [])
-          .concat(nuit && u.total > 0 ? [[nuit + " seul" + (nuit > 1 ? "s" : "") + " à 7 h"]] : [])
+          .concat(nuit && u.total > 0 ? [[nuit + " cette nuit"]] : [])
+          .concat(nS ? [[nS + " à savoir"]] : [])
+          .concat(codeVieux ? [["relevé du code vieux de " + duree(u.age_code), "wn"]] : [])
           .concat(ctl ? [ctl] : []);
         /* Le code du portfolio (`code`, 15/12/2026) compte avec les conteneurs :
            le nombre dit ce qui l'est, conteneurs, applications, ou les deux. */
         const nApp = att.filter(x => x.code).length, nCont = att.length - nApp;
         const s = u.total > 1 ? "s" : "";
+        // Tout vient des relevés : une application de plus se compte seule.
+        const vus = u.verifies || 0, apps = items.filter(x => x.code).length;
         return (u.total > 0
               ? hero(u.total, !nApp ? "conteneur" + s + "<br>à mettre à jour"
                      : !nCont ? "application" + s + "<br>à mettre à jour"
                      : "mise" + s + " à jour<br>à faire", "ta")
               : sans ? `<div class="note">Relevé des mises à jour ${perdu ? "indisponible" : "en attente"}</div>`
-              : nuit ? calme("<b>Rien à faire</b> — " + nuit + " mise" + (nuit > 1 ? "s" : "")
-                      + " à jour automatique" + (nuit > 1 ? "s" : "") + " à 7 h")
-              : calme("<b>Tout est à jour</b> — "
-                      + (u.verifies || 0) + " conteneurs vérifiés"))
+              : nuit ? calme("<b>Rien à faire</b>, " + (nuit > 1
+                      ? nuit + " mises à jour partiront seules" : "1 mise à jour partira seule") + " cette nuit")
+              : calme("<b>Tout est à jour</b> : " + pluriel(vus, "conteneur")
+                      + (apps ? " et " + pluriel(apps, "application") : "")
+                      + " vérifié" + (vus + apps > 1 ? "s" : "")))
           + (pl.length ? past(pl) : "");
       },
       /* ⚠️ « incident » ET NON « true » pour l outil arrete (08/10/2026) : la
          carte est une TACHE (des versions attendent), et une tache ne fait pas
          virer le fond. Un outil de mise a jour mort, lui, est un incident : sans
          cette distinction, il n atteignait jamais la barre du haut. */
+      /* Incident aussi (17/12/2026) pour une mise à jour interrompue ou un
+         retour arrière échoué, où le service est peut-être arrêté, et pour un
+         relevé du code arrêté. */
       warn: d => { const u = d.updates || {};
-        return u.age < 0 || u.age > 36 ? "incident" : u.total > 0; },
+        const urgent = (u.items || []).some(x => URGENCE_MAJ[x.bloc]);
+        return u.age < 0 || u.age > 36 || urgent || u.age_code > 120 ? "incident" : u.total > 0; },
       pourquoi: d => { const u = d.updates || {};
+        const urg = (u.items || []).find(x => URGENCE_MAJ[x.bloc]);
         return u.age < 0 ? "contrôle des versions introuvable"
           : u.age > 36 ? "aucun contrôle des versions depuis " + duree(u.age * 60)
+          : urg ? urg.n + " : " + (urg.bloc === "interrompue" ? "mise à jour interrompue" : "retour arrière échoué")
+          : u.age_code > 120 ? "aucun relevé du code depuis " + duree(u.age_code)
           : nb(u.total) + " en attente"; } },
     /* L age seul disait DE QUAND date la copie, pas si elle est complete ni si
        elle se relira. Depuis le 05/10/2026 le script de sauvegarde laisse un

@@ -107,7 +107,8 @@
       "esp": { "tot": 128035676160, "parts": { "systeme": 7668244480, "applis": 2711887872, "swap": 2147483648 } } } ] },
   "updates": {
     "total": 6,
-    "age": 61
+    "age": 61,
+    "age_code": 200
   },
   "qbit": {
     "etat": "disconnected",

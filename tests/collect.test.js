@@ -190,10 +190,38 @@ test("collect.sh : le code du portfolio entre dans la tuile, avec sa section", {
   b.ecrit("www/code.json", fs.readFileSync(path.join(RACINE, "fixtures", "code.json"), "utf8"));
   b.lance("collect.sh");
   const u = b.json("www/data.json").updates;
-  assert.deepEqual(u.items.filter((x) => x.code).map((x) => [x.n, x.upd, x.nuit]),
-    [["portfolio · site", true, false], ["portfolio · API", false, true], ["portfolio · CRM", false, false]]);
+  assert.deepEqual(u.items.filter((x) => x.code).map((x) => [x.n, x.upd, x.nuit, x.savoir]),
+    [["portfolio · site", true, false, false], ["portfolio · API", false, true, false],
+     ["portfolio · CRM", false, false, true]]);
   assert.equal(u.total, 1, "seul le site attend un geste");
   assert.equal(u.nuit, 1, "l API partira seule");
+});
+
+/* « À savoir » et la raison des blocages (17/12/2026) : la carte les dit comme
+   la fenêtre. L'état de la démonstration a un blocage ordinaire, une étiquette
+   plus récente sur un conteneur manuel et un avertissement sur un automatique. */
+test("collect.sh : à savoir et blocages entrent dans la tuile", { skip: SAUF }, (t) => {
+  const b = bancCollecte(t);
+  b.ecrit("www/maj.json", fs.readFileSync(path.join(RACINE, "fixtures", "maj.json"), "utf8"));
+  b.lance("collect.sh");
+  const u = b.json("www/data.json").updates;
+  const de = (n) => u.items.find((x) => x.n === n);
+  assert.equal(de("arr-indexeurs").bloc, "telechargement");
+  assert.equal(de("serveur-media").bloc, null, "une version disponible n est pas un blocage");
+  assert.deepEqual(u.items.filter((x) => x.savoir).map((x) => x.n).sort(), ["arr-client", "umami-base"]);
+  assert.equal(u.total, 2, "le blocage et la version manuelle");
+});
+
+/* Le relevé du code tourne deux fois par heure : son âge, en minutes, dit à la
+   carte s'il s'est arrêté. */
+test("collect.sh : l age du releve du code, en minutes", { skip: SAUF }, (t) => {
+  const b = bancCollecte(t);
+  const c = JSON.parse(fs.readFileSync(path.join(RACINE, "fixtures", "code.json"), "utf8"));
+  c.releve_le = new Date(Date.now() - 3 * 3600e3).toISOString().replace(/\.\d+Z$/, "+00:00");
+  b.ecrit("www/code.json", JSON.stringify(c));
+  b.lance("collect.sh");
+  const a = b.json("www/data.json").updates.age_code;
+  assert.ok(a >= 179 && a <= 181, "trois heures, soit 180 min : " + a);
 });
 
 test("collect.sh : code.json illisible, la tuile ne parle que des conteneurs", { skip: SAUF }, (t) => {

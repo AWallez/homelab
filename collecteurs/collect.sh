@@ -245,15 +245,23 @@ if [ "${LENT_VU:-0}" != "$LENT_V" ] || [ $((NOWS - LENT_T)) -ge 290 ]; then
   # `mtime` du fichier : le releve le reecrit toutes les trois heures et
   # masquerait une passe en panne. `mtime` reste le repli d un etat sans passe.
   UPDF=$ICI/www/maj.json
+  # « savoir » (17/12/2026) : la section « À savoir » de la fenêtre, une
+  # étiquette plus récente ou un avertissement sur un conteneur qui n'attend
+  # rien d'autre. « bloc » : la raison d'un blocage, pour que la carte dise
+  # lequel est urgent.
   UPD=$(jq -c '
     def manuel: .blocage != null or (.disponible != null and .mode != "auto");
     def nuit: .disponible != null and .mode == "auto" and .blocage == null;
+    def savoir: (manuel | not) and (nuit | not)
+      and (.etiquette_plus_recente != null or ((.avertissements // []) | length) > 0);
     {
     total: ([.conteneurs[] | select(manuel)] | length),
     nuit: ([.conteneurs[] | select(nuit)] | length),
     verifies: (.conteneurs | length),
     maj: ((.derniere_passe.fin // "") | if . == "" then "?" else "\(.[8:10])/\(.[5:7]) \(.[11:16])" end),
-    items: [.conteneurs | to_entries[] | {n: .key, upd: (.value | manuel), nuit: (.value | nuit)}]
+    items: [.conteneurs | to_entries[] | {n: .key, upd: (.value | manuel), nuit: (.value | nuit),
+      savoir: (.value | savoir),
+      bloc: (if .value.blocage != null then (.value.blocage.raison // "?") else null end)}]
   }' "$UPDF" 2>/dev/null) || UPD='{}'
   [ -n "$UPD" ] || UPD='{}'
   # Le code du portfolio (15/12/2026) : `code.json`, publié par maj-code.sh.
@@ -261,13 +269,22 @@ if [ "${LENT_VU:-0}" != "$LENT_V" ] || [ $((NOWS - LENT_T)) -ge 290 ]; then
   # carte la reprend telle quelle pour dire la même chose que la fenêtre.
   # « faire » compte dans le total, « nuit » avec les conteneurs automatiques.
   # Absent ou illisible, la carte ne parle que des conteneurs.
-  UPDC=$(jq -c '[.apps[]? | {n: .nom, upd: (.etat == "faire"), nuit: (.etat == "nuit"), code: true}]' \
-    "$ICI/www/code.json" 2>/dev/null) || UPDC='[]'
+  # « age_code » : minutes depuis le dernier relevé du code (deux par heure). Un
+  # relevé qui échoue laisse code.json tel quel, son heure vieillit : la carte
+  # le signale, comme une passe arrêtée.
+  UPDC=$(jq -c '[.apps[]? | {n: .nom, upd: (.etat == "faire"), nuit: (.etat == "nuit"),
+    savoir: (.etat == "savoir"), code: true}]' "$ICI/www/code.json" 2>/dev/null) || UPDC='[]'
   if [ -n "$UPDC" ] && [ "$UPDC" != "[]" ]; then
     UPD=$(jq -c --argjson c "$UPDC" '. + {
       total: ((.total // 0) + ([$c[] | select(.upd)] | length)),
       nuit: ((.nuit // 0) + ([$c[] | select(.nuit)] | length)),
       items: ((.items // []) + $c)}' <<< "$UPD" 2>/dev/null || echo "$UPD")
+    UPDCR=$(jq -r '.releve_le // empty' "$ICI/www/code.json" 2>/dev/null)
+    UPDCT=0
+    [ -n "$UPDCR" ] && { UPDCT=$(date -d "$UPDCR" +%s 2>/dev/null) || UPDCT=0; }
+    if [ "${UPDCT:-0}" -gt 0 ]; then
+      UPD=$(jq -c --argjson a "$(( (NOWS - UPDCT) / 60 ))" '. + {age_code: $a}' <<< "$UPD" 2>/dev/null || echo "$UPD")
+    fi
   fi
   UPDP=$(jq -r '.derniere_passe.fin // empty' "$UPDF" 2>/dev/null)
   UPDR=$(jq -r '.dernier_releve.fin // empty' "$UPDF" 2>/dev/null)
